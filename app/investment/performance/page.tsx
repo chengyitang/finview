@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
+  AreaChart, Area, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
+import Icon from "@/components/ui/Icon";
 import KPICard from "@/components/ui/KPICard";
 import { useLayout } from "@/components/layout/LayoutContext";
 import {
@@ -44,6 +46,10 @@ const usd = (n: number) =>
   `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const kFmt = (v: number) =>
   Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1_000).toFixed(0)}k`;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDate = (d: string) => `${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}, ${d.slice(0, 4)}`;
+const monthTick = (d: string) => `${MONTHS[+d.slice(5, 7) - 1]} '${d.slice(2, 4)}`;
 
 function retirementKey(t: RetirementAccount["type"]): "401k" | "hsa" | "ira" {
   return t === "401k" ? "401k" : t === "HSA" ? "hsa" : "ira";
@@ -93,6 +99,7 @@ export default function PerformancePage() {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState<SleeveKey[]>(ALL_SLEEVES);
   const [period, setPeriod] = useState<Period>("All");
+  const [openRow, setOpenRow] = useState<SleeveKey | "total" | null>(null);
 
   useEffect(() => {
     let saved: SleeveKey[] | null = null;
@@ -127,7 +134,23 @@ export default function PerformancePage() {
   }
 
   if (!data || loading) {
-    return <div className="p-8 text-sm text-muted">Loading price history…</div>;
+    return (
+      <div className="page max-w-7xl">
+        <h1 className="page-title">Performance vs VOO</h1>
+        <p className="page-sub mb-6 sm:mb-8">Loading price history for your holdings…</p>
+        <div className="card p-5 sm:p-7 mb-6 grid gap-6 lg:grid-cols-[1fr_1.5fr]">
+          <div className="space-y-3">
+            <div className="h-3 w-32 rounded bg-surface-2 animate-pulse" />
+            <div className="h-11 w-60 rounded-xl bg-surface-2 animate-pulse" />
+            <div className="h-6 w-44 rounded-full bg-surface-2 animate-pulse" />
+          </div>
+          <div className="h-48 sm:h-56 rounded-2xl bg-surface-2 animate-pulse" />
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="card h-28 bg-surface-2/50 animate-pulse" />)}
+        </div>
+      </div>
+    );
   }
 
   // ── Build sleeves ──
@@ -189,154 +212,288 @@ export default function PerformancePage() {
     r: evaluate([s], grid, Math.min(grid.length - 2, Math.max(startIdx, firstActiveIndex([s], grid))), bench),
   }));
 
-  const mask = (s: string) => (hideValues ? "••••" : s);
+  const m = (s: string) => (hideValues ? "••••" : s);
   const diff = total ? total.endValue - total.shadowEnd : 0;
-  const chartData = total?.series.map((p) => ({ ...p, label: p.date.slice(0, 7) })) ?? [];
+  const ahead = diff >= 0;
+  const diffPct = total && total.shadowEnd > 0 ? diff / total.shadowEnd : null;
+  const edge = (r: { xirr: number | null; shadowXirr: number | null }) =>
+    r.xirr != null && r.shadowXirr != null ? r.xirr - r.shadowXirr : null;
+  const totalEdge = total ? edge(total) : null;
+  const chartData = total?.series ?? [];
+  const uniqueWarnings = [...new Set(warnings)];
+  const beats = (a: number | null, b: number | null) => (a != null && b != null ? a > b : undefined);
+
+  const periodToolbar = (
+    <div className="segmented">
+      {PERIODS.map((p) => (
+        <button key={p} onClick={() => setPeriod(p)} data-active={period === p}>{p}</button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="page max-w-7xl">
-      <h1 className="page-title">Performance vs VOO</h1>
-      <p className="page-sub mb-6 sm:mb-8">
-        All selected accounts combined into one portfolio, in USD. Compared with a shadow portfolio that puts
-        the exact same contributions and withdrawals into VOO on the same dates.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-6 sm:mb-8">
+        <div>
+          <h1 className="page-title">Performance vs VOO</h1>
+          <p className="page-sub">
+            Would you have done better putting the same money into VOO on the same dates?
+          </p>
+        </div>
+        {hasAny && periodToolbar}
+      </div>
 
       {!hasAny ? (
-        <p className="text-sm text-muted">No transactions, retirement entries, crypto, or RSU grants yet.</p>
+        <section className="card p-8 sm:p-12 text-center">
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-accent">
+            <Icon name="trendUp" className="w-6 h-6" />
+          </div>
+          <p className="font-semibold">Nothing to compare yet</p>
+          <p className="mt-1 text-sm text-muted max-w-md mx-auto">
+            Add stock trades, retirement balances, crypto or RSU grants, and this page will compare them with VOO.
+          </p>
+          <Link href="/investment/portfolio" className="mt-5 btn-primary inline-flex">
+            <Icon name="plus" className="w-4 h-4" />Add a trade
+          </Link>
+        </section>
       ) : (
         <>
+          {/* Account filter */}
           <div className="flex flex-wrap items-center gap-2 mb-4">
+            <span className="text-xs text-subtle mr-1">Accounts</span>
             {ALL_SLEEVES.filter((k) => available[k]).map((k) => {
               const on = enabled.includes(k);
               return (
-                <button key={k} onClick={() => toggle(k)}
-                  aria-pressed={on}
+                <button key={k} onClick={() => toggle(k)} aria-pressed={on}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${on
                     ? "bg-accent-soft border-accent/30 text-accent"
                     : "bg-transparent border-line text-subtle hover:bg-surface-2 hover:text-fg"}`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${on ? "bg-accent" : "bg-line-strong"}`} />
+                  {on ? <Icon name="check" className="w-3 h-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-line-strong" />}
                   {SLEEVE_LABELS[k]}
                 </button>
               );
             })}
-            <span className="flex-1" />
-            <div className="segmented">
-              {PERIODS.map((p) => (
-                <button key={p} onClick={() => setPeriod(p)} data-active={period === p}>{p}</button>
-              ))}
-            </div>
           </div>
 
           {!total ? (
-            <p className="text-sm text-muted">Select at least one account.</p>
+            <section className="card p-8 text-center text-sm text-muted">
+              Pick at least one account above to see how it compares with VOO.
+            </section>
           ) : (
             <>
-              <p className="text-sm text-muted mb-4">
-                {total.startDate} → {total.endDate}
-                {clipped && <span className="text-subtle"> (history starts here)</span>}
-                {" · "}
-                {hideValues ? "Same cash flows into VOO" : (
-                  <>Same cash flows into VOO would be worth <b>{usd(total.shadowEnd)}</b> —{" "}
-                    you are <b className={diff >= 0 ? "text-pos" : "text-neg"}>
-                      {usd(Math.abs(diff))} {diff >= 0 ? "ahead" : "behind"}</b>.</>
-                )}
-              </p>
+              {/* Hero */}
+              <section className="card relative overflow-hidden p-5 sm:p-7 mb-6">
+                <div className={`pointer-events-none absolute inset-0 ${ahead
+                  ? "bg-[radial-gradient(70%_90%_at_100%_0%,var(--pos-soft),transparent)]"
+                  : "bg-[radial-gradient(70%_90%_at_100%_0%,var(--neg-soft),transparent)]"}`} />
+                <div className="relative grid gap-6 lg:grid-cols-[1fr_1.5fr] lg:items-center">
+                  <div>
+                    <p className="kicker">
+                      {shortDate(total.startDate)} → {shortDate(total.endDate)}
+                      {clipped && <span className="normal-case tracking-normal font-normal"> · your history starts here</span>}
+                    </p>
+                    <p className={`mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums ${ahead ? "text-pos" : "text-neg"}`}>
+                      {hideValues ? (ahead ? "Ahead" : "Behind") : usd(Math.abs(diff))}
+                    </p>
+                    <p className="mt-1 text-sm text-muted">
+                      {ahead ? "ahead of" : "behind"} putting the same money into VOO
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 min-h-6">
+                      {diffPct != null && (
+                        <span className={ahead ? "chip-pos" : "chip-neg"}>
+                          <Icon name={ahead ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" />
+                          {ahead ? "+" : "−"}{Math.abs(diffPct * 100).toFixed(1)}% vs VOO
+                        </span>
+                      )}
+                      {totalEdge != null && (
+                        <span className="text-xs text-subtle">
+                          {pct(total.xirr)} a year vs VOO&apos;s {pct(total.shadowXirr)}
+                        </span>
+                      )}
+                    </div>
+                    <dl className="mt-6 grid grid-cols-3 gap-4 text-sm">
+                      <div>
+                        <dt className="flex items-center gap-1.5 text-xs text-subtle">
+                          <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />You
+                        </dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(total.endValue))}</dd>
+                      </div>
+                      <div>
+                        <dt className="flex items-center gap-1.5 text-xs text-subtle">
+                          <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />In VOO
+                        </dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(total.shadowEnd))}</dd>
+                      </div>
+                      <div>
+                        <dt className="flex items-center gap-1.5 text-xs text-subtle">
+                          <span className="w-2.5 border-t-2 border-dashed border-subtle" />Put in
+                        </dt>
+                        <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(total.startValue + total.netFlows))}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div>
+                    <p className="text-xs text-subtle mb-2">Value over time</p>
+                    <div className="h-52 sm:h-60 -ml-2">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                          <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={28} tickFormatter={monthTick} />
+                          <YAxis tickLine={false} axisLine={false} width={44}
+                            tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+                          <Tooltip labelFormatter={(l) => shortDate(String(l))}
+                            formatter={(v, name) => [m(usd(Number(v))), name]} />
+                          <Line type="stepAfter" dataKey="invested" name="Put in" stroke="var(--subtle)"
+                            strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                          <Line type="monotone" dataKey="shadow" name="Same money in VOO" stroke="var(--series-2)"
+                            strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                          <Line type="monotone" dataKey="value" name="You" stroke="var(--series-1)"
+                            strokeWidth={2.25} dot={false} activeDot={{ r: 5 }} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+              </section>
 
+              {/* KPIs */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-                <KPICard label="Portfolio Value" value={usd(total.endValue)}
-                  sub={`Gain ${usd(total.gain)} on ${usd(total.netFlows)} net added`} />
-                <KPICard label="Your XIRR" value={pct(total.xirr)}
-                  sub={`VOO, same flows: ${pct(total.shadowXirr)}`}
-                  positive={total.xirr != null && total.shadowXirr != null && total.xirr > total.shadowXirr}
-                  negative={total.xirr != null && total.shadowXirr != null && total.xirr < total.shadowXirr} />
-                <KPICard label="Your TWR (annualized)" value={pct(total.twrAnnualized)}
-                  sub={`VOO: ${pct(total.benchAnnualized)}`}
-                  positive={total.twrAnnualized != null && total.benchAnnualized != null && total.twrAnnualized > total.benchAnnualized}
-                  negative={total.twrAnnualized != null && total.benchAnnualized != null && total.twrAnnualized < total.benchAnnualized} />
-                <KPICard label="Your TWR (cumulative)" value={pct(total.twr)} sub={`VOO: ${pct(total.benchTwr)}`} />
+                <KPICard label="Yearly return" value={pct(total.xirr)}
+                  sub={`VOO, same deposits: ${pct(total.shadowXirr)}`}
+                  positive={beats(total.xirr, total.shadowXirr)} negative={beats(total.shadowXirr, total.xirr)}
+                  hint="What your money actually earned per year, counting when you added it (XIRR). The fairest comparison with VOO." />
+                <KPICard label="Picking skill" value={pct(total.twrAnnualized)}
+                  sub={`VOO: ${pct(total.benchAnnualized)} a year`}
+                  positive={beats(total.twrAnnualized, total.benchAnnualized)} negative={beats(total.benchAnnualized, total.twrAnnualized)}
+                  hint="Yearly return with the timing and size of deposits removed (time-weighted return). Shows how well your picks did, like a fund's reported return." />
+                <KPICard label="Total gain" value={`${total.gain < 0 ? "−" : "+"}${usd(Math.abs(total.gain))}`}
+                  sub={`On ${usd(total.netFlows)} added in this period`}
+                  positive={total.gain > 0} negative={total.gain < 0} />
+                <KPICard label="Growth since start" value={pct(total.twr)}
+                  sub={`VOO: ${pct(total.benchTwr)}`}
+                  positive={beats(total.twr, total.benchTwr)} negative={beats(total.benchTwr, total.twr)}
+                  hint="How much $1 kept invested the whole time would have grown (cumulative time-weighted return), next to VOO's total return." />
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-                <div className="card p-4">
-                  <p className="text-sm font-medium mb-3 text-muted">Value: you vs same cash into VOO</p>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                      <XAxis dataKey="label" tick={{ fill: "#71717a", fontSize: 11 }} minTickGap={24} />
-                      <YAxis tick={{ fill: "#71717a", fontSize: 11 }} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} width={48} />
-                      <Tooltip formatter={(v, name) => [mask(usd(Number(v))), name]} labelStyle={{ color: "#111" }} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Line type="monotone" dataKey="value" name="Your portfolio" stroke="#3b82f6" strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="shadow" name="Shadow VOO" stroke="#f59e0b" strokeWidth={2} dot={false} />
-                      <Line type="stepAfter" dataKey="invested" name="Net contributed" stroke="#a1a1aa" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="card p-4">
-                  <p className="text-sm font-medium mb-3 text-muted">Time-weighted return vs VOO total return</p>
-                  <ResponsiveContainer width="100%" height={280}>
-                    <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                      <XAxis dataKey="label" tick={{ fill: "#71717a", fontSize: 11 }} minTickGap={24} />
-                      <YAxis tick={{ fill: "#71717a", fontSize: 11 }} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} width={48} />
-                      <Tooltip formatter={(v, name) => [`${Number(v).toFixed(1)}%`, name]} labelStyle={{ color: "#111" }} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <ReferenceLine y={0} stroke="#a1a1aa" />
-                      <Line type="monotone" dataKey="twrPct" name="Your TWR" stroke="#3b82f6" strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="benchPct" name="VOO" stroke="#f59e0b" strokeWidth={2} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+              <div className="grid gap-4 sm:gap-6 lg:grid-cols-2 lg:items-start mb-6">
+                {/* Return chart */}
+                <section className="card p-5 sm:p-6">
+                  <div className="flex items-baseline justify-between gap-3 mb-1">
+                    <p className="card-title">Growth of $1</p>
+                    <div className="flex items-center gap-3 text-xs text-subtle">
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />You</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />VOO</span>
+                    </div>
+                  </div>
+                  <p className="text-xs text-subtle mb-4">Time-weighted, so deposits don&apos;t move the line</p>
+                  <div className="h-56 sm:h-64 -ml-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                        <defs>
+                          <linearGradient id="perfGrow" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="var(--series-1)" stopOpacity={0.25} />
+                            <stop offset="100%" stopColor="var(--series-1)" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                        <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={28} tickFormatter={monthTick} />
+                        <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} />
+                        <Tooltip labelFormatter={(l) => shortDate(String(l))}
+                          formatter={(v, name) => [`${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`, name]} />
+                        <ReferenceLine y={0} stroke="var(--line-strong)" />
+                        <Line type="monotone" dataKey="benchPct" name="VOO" stroke="var(--series-2)" strokeWidth={2}
+                          dot={false} activeDot={{ r: 4 }} />
+                        <Area type="monotone" dataKey="twrPct" name="You" stroke="var(--series-1)" strokeWidth={2.25}
+                          fill="url(#perfGrow)" dot={false} activeDot={{ r: 5 }} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </section>
 
-              <div className="card overflow-x-auto mb-6">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-muted">
-                      <th className="text-left px-4 py-3">Account</th>
-                      <th className="text-right px-4 py-3">Value</th>
-                      <th className="text-right px-4 py-3">Net added</th>
-                      <th className="text-right px-4 py-3">Gain</th>
-                      <th className="text-right px-4 py-3">XIRR</th>
-                      <th className="text-right px-4 py-3">VOO XIRR (same flows)</th>
-                      <th className="text-right px-4 py-3">TWR (ann.)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...rows, { key: "total" as const, r: total }].map(({ key, r }) => (
-                      <tr key={key} className={`border-b border-line ${key === "total" ? "font-semibold" : ""}`}>
-                        <td className="px-4 py-3">{key === "total" ? "Total" : SLEEVE_LABELS[key]}</td>
-                        <td className="px-4 py-3 text-right font-mono">{mask(usd(r.endValue))}</td>
-                        <td className="px-4 py-3 text-right font-mono">{mask(usd(r.netFlows))}</td>
-                        <td className={`px-4 py-3 text-right font-mono ${r.gain >= 0 ? "text-pos" : "text-neg"}`}>
-                          {mask(usd(r.gain))}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono">{pct(r.xirr)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-muted">{pct(r.shadowXirr)}</td>
-                        <td className="px-4 py-3 text-right font-mono">{pct(r.twrAnnualized)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {/* Accounts */}
+                <section className="card overflow-hidden">
+                  <div className="px-5 sm:px-6 pt-5 pb-3">
+                    <p className="card-title">By account</p>
+                    <p className="mt-0.5 text-xs text-subtle">Yearly return vs the same deposits into VOO · tap for details</p>
+                  </div>
+                  <ul className="divide-y divide-line border-t border-line">
+                    {[...rows, { key: "total" as const, r: total }].map(({ key, r }) => {
+                      const e = edge(r);
+                      const isTotal = key === "total";
+                      const open = openRow === key;
+                      return (
+                        <li key={key} className={isTotal ? "bg-surface-2/50" : ""}>
+                          <button onClick={() => setOpenRow(open ? null : key)} aria-expanded={open}
+                            className="w-full flex items-center gap-3 px-5 sm:px-6 py-3.5 text-left hover:bg-surface-2 transition-colors">
+                            <div className="min-w-0 flex-1">
+                              <p className={`text-sm truncate ${isTotal ? "font-semibold" : "font-medium"}`}>
+                                {isTotal ? "All selected" : SLEEVE_LABELS[key]}
+                              </p>
+                              <p className="text-xs text-subtle tabular-nums">
+                                {m(usd(r.endValue))}
+                                <span className={r.gain >= 0 ? "text-pos" : "text-neg"}>
+                                  {" · "}{hideValues ? "••••" : `${r.gain < 0 ? "−" : "+"}${usd(Math.abs(r.gain))}`}
+                                </span>
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-sm font-semibold tabular-nums">{pct(r.xirr)}</p>
+                              <p className="text-xs text-subtle tabular-nums">VOO {pct(r.shadowXirr)}</p>
+                            </div>
+                            <span className={`w-20 shrink-0 text-center ${e == null ? "chip" : e >= 0 ? "chip-pos" : "chip-neg"}`}>
+                              {e == null ? "—" : `${e >= 0 ? "+" : "−"}${Math.abs(e * 100).toFixed(1)} pts`}
+                            </span>
+                            <Icon name="chevronDown" className={`w-4 h-4 shrink-0 text-subtle transition-transform ${open ? "rotate-180" : ""}`} />
+                          </button>
+                          {open && (
+                            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 px-5 sm:px-6 pb-4 text-sm">
+                              {([
+                                ["Value now", m(usd(r.endValue))],
+                                ["Same money in VOO", m(usd(r.shadowEnd))],
+                                ["Added in period", m(usd(r.netFlows))],
+                                ["Picking skill", pct(r.twrAnnualized)],
+                                ["VOO", `${pct(r.benchAnnualized)} a year`],
+                                ["Measured from", shortDate(r.startDate)],
+                              ] as const).map(([l, v]) => (
+                                <div key={l}>
+                                  <dt className="text-xs text-subtle">{l}</dt>
+                                  <dd className="mt-0.5 font-medium tabular-nums">{v}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </div>
             </>
           )}
 
-          {warnings.length > 0 && (
-            <div className="notice-warn mb-6">
-              <p className="text-xs font-semibold mb-1">Data notes</p>
-              <ul className="text-xs text-fg/80 list-disc pl-4 space-y-1">
-                {[...new Set(warnings)].map((w) => <li key={w}>{w}</li>)}
+          {uniqueWarnings.length > 0 && (
+            <details className="notice-warn mb-4 group">
+              <summary className="cursor-pointer list-none flex items-center gap-2 text-xs font-semibold">
+                <Icon name="info" className="w-4 h-4 shrink-0" />
+                {uniqueWarnings.length} data note{uniqueWarnings.length > 1 ? "s" : ""} that may affect these numbers
+                <Icon name="chevronDown" className="w-3.5 h-3.5 ml-auto transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="mt-2 text-xs text-fg/80 list-disc pl-5 space-y-1">
+                {uniqueWarnings.map((w) => <li key={w}>{w}</li>)}
               </ul>
-            </div>
+            </details>
           )}
 
-          <details className="text-xs text-muted">
-            <summary className="cursor-pointer font-medium mb-2">How this is calculated</summary>
-            <ul className="list-disc pl-4 space-y-1">
-              <li><b>Cash flows:</b> brokerage buys add money; sells and cash dividends take it out. Retirement contributions and employer match add money in the middle of each month. Each vested RSU counts as added money at that day&apos;s price. Crypto buys and receives add money; sells and sends take it out.</li>
-              <li><b>XIRR</b> (money-weighted) answers &quot;how did my dollars do,&quot; so it counts when you added money. <b>VOO XIRR (same flows)</b> sends each of your cash flows into VOO, dividends reinvested, on the same date. That makes it the like-for-like comparison.</li>
-              <li><b>TWR</b> (time-weighted) chains monthly returns (Modified Dietz method), so the size and timing of contributions don&apos;t affect it. Compare it with VOO&apos;s total return.</li>
+          <details className="card px-5 py-4 text-xs text-muted group">
+            <summary className="cursor-pointer list-none flex items-center gap-2 font-medium text-fg">
+              How this is calculated
+              <Icon name="chevronDown" className="w-3.5 h-3.5 ml-auto text-subtle transition-transform group-open:rotate-180" />
+            </summary>
+            <ul className="mt-3 list-disc pl-4 space-y-1.5 leading-relaxed">
+              <li><b>Same money in VOO</b> sends each of your deposits and withdrawals into VOO, dividends reinvested, on the same date. It is the like-for-like comparison.</li>
+              <li><b>Yearly return</b> is the money-weighted return (XIRR): it counts when you added money, so it answers &quot;how did my dollars do&quot;. The &quot;pts&quot; next to each account is the difference from VOO&apos;s XIRR with the same deposits.</li>
+              <li><b>Picking skill</b> and <b>Growth of $1</b> are the time-weighted return (TWR): monthly returns chained together (Modified Dietz), so the size and timing of deposits don&apos;t affect it. Compare it with VOO&apos;s total return.</li>
+              <li><b>Deposits:</b> brokerage buys add money; sells and cash dividends take it out. Retirement contributions and employer match add money in the middle of each month. Each vested RSU counts as added money at that day&apos;s price. Crypto deposits add money; withdrawals take it out.</li>
               <li><b>Retirement accounts</b> only have a balance at each entry. Between two entries, a constant monthly return is solved for that links them given the contributions. The first entry&apos;s balance counts as an opening deposit, so no return is credited before it. After the latest entry, the balance is held flat.</li>
               <li><b>HSA</b> uses the invested balance and money moved into investments, if you entered them on the HSA page.</li>
               <li><b>RSU</b> counts vested shares only and assumes you still hold them. Sales recorded in the RSU tracker aren&apos;t tracked, so turn this off if you have sold vested shares. Turn it off too if you also entered vested shares as buys in Portfolio, or they&apos;ll count twice.</li>
