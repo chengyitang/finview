@@ -8,6 +8,7 @@ import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } fro
 import type { PriceSeries } from "@/lib/yahooFinance";
 import { computeCashFlow, detectCurrency, normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
+import { CryptoSnapshot, OkxBill, STABLE_CCYS, externalBills } from "@/lib/okxBills";
 
 export type SleeveKey = "brokerage" | "401k" | "hsa" | "ira" | "crypto" | "rsu";
 
@@ -162,6 +163,70 @@ export function cryptoSleeve(txs: CryptoTransaction[], grid: string[], prices: P
   });
 
   if (missing.size) warnings.push(`Crypto: no price history for ${[...missing].join(", ")} — valued at last trade price.`);
+  return { key: "crypto", values, flows };
+}
+
+/**
+ * Account-level OKX model. Money added/withdrawn = OKX deposits and withdrawals (exact, from
+ * funding-account bills). Value today = the OKX balance. OKX only keeps 3 months of trade
+ * history, so month-end values in between are estimated: each deposit buys today's coin mix,
+ * and the gap between that and the real balance is spread evenly (geometrically) over time.
+ */
+export function okxAccountSleeve(
+  bills: OkxBill[], snap: CryptoSnapshot | null, grid: string[], prices: Prices, warnings: string[],
+): Sleeve | null {
+  const holdings = snap?.holdings;
+  if (!snap || !holdings || Object.keys(holdings).length === 0) {
+    if (bills.length) warnings.push("Crypto: open the Crypto page once to refresh the OKX balance snapshot, then come back.");
+    return null;
+  }
+  const px = (ccy: string, d: string) => (STABLE_CCYS.has(ccy) ? 1 : priceAt(prices[cryptoTicker(ccy)], d, "close"));
+
+  const missing = new Set<string>();
+  const flows: Flow[] = [];
+  for (const b of externalBills(bills)) {
+    const d = iso(b.ts);
+    const p = px(b.ccy, d);
+    if (p == null) { missing.add(b.ccy); continue; }
+    flows.push({ date: d, amount: b.balChg * p });
+  }
+  if (flows.length === 0) return null;
+  flows.sort((a, b) => a.date.localeCompare(b.date));
+
+  const nav = (d: string) =>
+    Object.entries(holdings).reduce((s, [ccy, amt]) => {
+      const p = px(ccy, d);
+      if (p == null) missing.add(ccy);
+      return s + amt * (p ?? 0);
+    }, 0);
+
+  const basketFlows = flows.map((f) => {
+    const n = nav(f.date);
+    return { date: f.date, units: n > 0 ? f.amount / n : 0 };
+  });
+  const units = (d: string) => basketFlows.reduce((s, f) => (f.date <= d ? s + f.units : s), 0);
+
+  const last = grid[grid.length - 1];
+  const T = snap.updatedAt < last ? snap.updatedAt : last;
+  const actualT = nav(T) > 0 ? nav(T) : snap.valueUSD;
+  const modelT = units(T) * nav(T);
+  const kFinal = modelT > 0 && actualT > 0 ? actualT / modelT : 1;
+  const t0 = toMs(flows[0].date);
+  const span = Math.max(toMs(T) - t0, DAY);
+
+  const values = grid.map((d) => {
+    const u = units(d);
+    if (u <= 0) return 0;
+    const frac = Math.min(1, Math.max(0, (toMs(d) - t0) / span));
+    return u * nav(d) * Math.pow(kFinal, frac);
+  });
+
+  if (missing.size) warnings.push(`Crypto: no price history for ${[...missing].join(", ")}.`);
+  warnings.push(
+    "Crypto: money added comes from your OKX deposits and withdrawals, and the end value is your OKX balance, " +
+    "so XIRR and gain are exact. Month-end values in between are estimated (OKX keeps only 3 months of trades), " +
+    "so crypto TWR is approximate."
+  );
   return { key: "crypto", values, flows };
 }
 

@@ -8,8 +8,9 @@ import KPICard from "@/components/ui/KPICard";
 import { useLayout } from "@/components/layout/LayoutContext";
 import {
   loadTransactions, loadRetirement, loadCryptoTransactions, loadGrants, loadCustomCompanies,
-  loadCryptoSnapshot,
+  loadCryptoSnapshot, loadOkxBills,
 } from "@/lib/storage";
+import { CryptoSnapshot, OkxBill, STABLE_CCYS, externalBills } from "@/lib/okxBills";
 import { BUILTIN_COMPANIES } from "@/lib/companies";
 import { normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
@@ -17,7 +18,7 @@ import type { PriceSeries } from "@/lib/yahooFinance";
 import {
   BENCH_TICKER, FX_TICKER, SLEEVE_LABELS, SleeveKey, Sleeve, Prices,
   buildGrid, brokerageSleeve, cryptoSleeve, cryptoTicker, evaluate, firstActiveIndex,
-  retirementSleeve, rsuSleeve, todayISO,
+  okxAccountSleeve, retirementSleeve, rsuSleeve, todayISO,
 } from "@/lib/performance";
 import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } from "@/types";
 
@@ -33,6 +34,8 @@ interface Data {
   crypto: CryptoTransaction[];
   grants: Grant[];
   companies: Company[];
+  bills: OkxBill[];
+  snap: CryptoSnapshot | null;
   from: string;
 }
 
@@ -52,24 +55,30 @@ function loadData(): Data {
   const crypto = loadCryptoTransactions();
   const grants = loadGrants();
   const companies = [...BUILTIN_COMPANIES, ...loadCustomCompanies()];
+  const bills = loadOkxBills();
+  const snap = loadCryptoSnapshot();
 
   const dates: string[] = [
     ...txs.map((t) => t.date),
     ...crypto.map((t) => t.date.slice(0, 10)),
     ...retirement.map((e) => `${e.year}-${String(e.month ?? 1).padStart(2, "0")}-01`),
+    ...externalBills(bills).map((b) => new Date(b.ts).toISOString().slice(0, 10)),
   ];
   for (const g of grants) {
     const c = companies.find((x) => x.id === g.companyId);
     if (c) for (const ev of getVestingEvents(g, c)) if (ev.vested) dates.push(ev.vestDate);
   }
   const from = dates.filter(Boolean).sort()[0] ?? todayISO();
-  return { txs, retirement, crypto, grants, companies, from };
+  return { txs, retirement, crypto, grants, companies, bills, snap, from };
 }
 
 function tickersFor(d: Data): string[] {
   const set = new Set<string>([BENCH_TICKER, FX_TICKER]);
   for (const t of d.txs) set.add(normalizeTicker(t.ticker));
   for (const t of d.crypto) if (!STABLE.has(t.symbol.toUpperCase())) set.add(cryptoTicker(t.symbol));
+  for (const c of [...Object.keys(d.snap?.holdings ?? {}), ...externalBills(d.bills).map((b) => b.ccy)]) {
+    if (!STABLE_CCYS.has(c)) set.add(cryptoTicker(c));
+  }
   for (const g of d.grants) {
     const c = d.companies.find((x) => x.id === g.companyId);
     if (c && !c.private && c.ticker) set.add(c.ticker);
@@ -130,17 +139,21 @@ export default function PerformancePage() {
   for (const k of ["401k", "hsa", "ira"] as const) {
     if (byType(k).length) available[k] = retirementSleeve(k, byType(k), grid, warnings);
   }
-  if (data.crypto.length) available.crypto = cryptoSleeve(data.crypto, grid, prices, warnings);
-  const okxSnap = loadCryptoSnapshot();
-  if (available.crypto && okxSnap && okxSnap.valueUSD > 0) {
-    const fromTrades = available.crypto.values[grid.length - 1];
-    const gap = okxSnap.valueUSD - fromTrades;
-    if (Math.abs(gap) > Math.max(50, 0.05 * okxSnap.valueUSD)) {
-      warnings.push(
-        `Crypto: your imported trades explain ${usd(fromTrades)} of your ${usd(okxSnap.valueUSD)} OKX balance ` +
-        `(as of ${okxSnap.updatedAt}). The other ${usd(gap)} came from deposits, converts, card buys or ` +
-        `stablecoins that aren't in your trade history, so crypto figures here cover only the traded part.`
-      );
+  const okxSleeve = data.bills.length ? okxAccountSleeve(data.bills, data.snap, grid, prices, warnings) : null;
+  if (okxSleeve) {
+    available.crypto = okxSleeve;
+  } else if (data.crypto.length) {
+    available.crypto = cryptoSleeve(data.crypto, grid, prices, warnings);
+    const okxSnap = data.snap;
+    if (okxSnap && okxSnap.valueUSD > 0) {
+      const fromTrades = available.crypto.values[grid.length - 1];
+      const gap = okxSnap.valueUSD - fromTrades;
+      if (Math.abs(gap) > Math.max(50, 0.05 * okxSnap.valueUSD)) {
+        warnings.push(
+          `Crypto: your imported trades explain ${usd(fromTrades)} of your ${usd(okxSnap.valueUSD)} OKX balance ` +
+          `(as of ${okxSnap.updatedAt}). Click "Load Account History" on the Crypto page so deposits are used instead.`
+        );
+      }
     }
   }
   if (data.grants.length) available.rsu = rsuSleeve(data.grants, data.companies, grid, prices, warnings);

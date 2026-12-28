@@ -41,3 +41,18 @@ export const BILL_TYPE_LABELS: Record<string, string> = {
 };
 
 export const billLabel = (type: string) => BILL_TYPE_LABELS[type] ?? `Type ${type}`;
+
+// Bills that move money into or out of OKX. Everything else (buys, converts, transfers between
+// trading and funding, earn/staking/rewards) happens inside the account and isn't a contribution.
+export const EXTERNAL_BILL_TYPES = new Set(["1", "2", "13"]); // deposit, withdrawal, canceled withdrawal
+
+export const STABLE_CCYS = new Set(["USD", "USDT", "USDC", "USDG", "DAI", "FDUSD", "PYUSD", "TUSD", "BUSD"]);
+
+export const externalBills = (bills: OkxBill[]) =>
+  bills.filter((b) => EXTERNAL_BILL_TYPES.has(b.type) && b.balChg !== 0);
+
+export interface CryptoSnapshot {
+  valueUSD: number;
+  updatedAt: string;
+  holdings?: Record<string, number>; // coin → total amount (trading + funding)
+}

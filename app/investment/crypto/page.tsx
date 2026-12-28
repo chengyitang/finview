@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { CryptoTransaction, CryptoTxType } from "@/types";
 import { loadCryptoTransactions, saveCryptoTransactions, saveCryptoSnapshot, loadCryptoSnapshot, loadOkxBills, saveOkxBills } from "@/lib/storage";
-import { OkxBill, billLabel } from "@/lib/okxBills";
+import { OkxBill, billLabel, externalBills, STABLE_CCYS } from "@/lib/okxBills";
+import { priceAt, cryptoTicker } from "@/lib/performance";
+import type { PriceSeries } from "@/lib/yahooFinance";
 import KPICard from "@/components/ui/KPICard";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
 import {
@@ -113,6 +115,7 @@ export default function CryptoPage() {
   const [importing, setImporting] = useState(false);
   const [bills, setBills] = useState<OkxBill[]>([]);
   const [loadingBills, setLoadingBills] = useState(false);
+  const [depositPx, setDepositPx] = useState<Record<string, PriceSeries>>({});
 
   const { toasts, addToast, dismiss } = useToast();
   const didAutoSync = useRef(false);
@@ -177,6 +180,21 @@ export default function CryptoPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions]);
 
+  // Historical prices for crypto deposits/withdrawals, so they can be valued on the day they moved.
+  useEffect(() => {
+    const ext = externalBills(bills).filter((b) => !STABLE_CCYS.has(b.ccy));
+    if (ext.length === 0) return;
+    const from = new Date(Math.min(...ext.map((b) => b.ts)) - 7 * 86_400_000).toISOString().slice(0, 10);
+    Promise.all(
+      [...new Set(ext.map((b) => b.ccy))].map(async (ccy) => {
+        try {
+          const r = await fetch(`/api/stock/series?ticker=${encodeURIComponent(cryptoTicker(ccy))}&from=${from}`);
+          return r.ok ? ([ccy, (await r.json()) as PriceSeries] as const) : null;
+        } catch { return null; }
+      })
+    ).then((rows) => setDepositPx(Object.fromEntries(rows.filter((r) => r !== null))));
+  }, [bills]);
+
   const holdings = aggregateHoldings(transactions, prices);
 
   // OKX only returns a USD value (eqUsd) for the trading account. Value the full
@@ -223,6 +241,22 @@ export default function CryptoPage() {
     plGain = holdings.reduce((s, h) => s + h.capitalGain, 0);
   }
 
+  // Account-level P&L once OKX account history is loaded: value now − net money deposited.
+  const ext = externalBills(bills);
+  let netDeposited = 0;
+  let depositsPriced = ext.length > 0;
+  for (const b of ext) {
+    const d = new Date(b.ts).toISOString().slice(0, 10);
+    const p = STABLE_CCYS.has(b.ccy) ? 1 : priceAt(depositPx[b.ccy], d, "close");
+    if (p == null) { depositsPriced = false; break; }
+    netDeposited += b.balChg * p;
+  }
+  const accountLevel = !!okxValued && depositsPriced && netDeposited > 0;
+  if (accountLevel) {
+    plGain = liveValue - netDeposited;
+    plCost = netDeposited;
+  }
+
   const allTimeGain = plGain;
   const allTimePct = plCost > 0 ? (plGain / plCost) * 100 : 0;
 
@@ -238,13 +272,20 @@ export default function CryptoPage() {
     : 0;
   const dayPct = liveValue > 0 ? (dayGain / (liveValue - dayGain)) * 100 : 0;
 
+  const holdingsKey = okxValued
+    ? JSON.stringify(Object.fromEntries(Object.entries(okxValued).map(([c, b]) => [c, b.trading + b.funding])))
+    : "";
   useEffect(() => {
     if (liveValue > 0) {
-      saveCryptoSnapshot({ valueUSD: liveValue, updatedAt: new Date().toISOString().slice(0, 10) });
+      saveCryptoSnapshot({
+        valueUSD: liveValue,
+        updatedAt: new Date().toISOString().slice(0, 10),
+        ...(holdingsKey && { holdings: JSON.parse(holdingsKey) }),
+      });
     } else if (transactions.length === 0 && loadCryptoSnapshot() !== null) {
       saveCryptoSnapshot({ valueUSD: 0, updatedAt: new Date().toISOString().slice(0, 10) });
     }
-  }, [liveValue, transactions.length]);
+  }, [liveValue, transactions.length, holdingsKey]);
 
   // Chart data — prefer OKX live balances, fall back to computed holdings
   const pieData = (okxValued
@@ -404,12 +445,14 @@ export default function CryptoPage() {
           <KPICard
             label="All-time P&L"
             value={plCost > 0 ? fmtSigned(allTimeGain) : "—"}
-            sub={untrackedValue > 0.5 ? `Excludes ${fmt(untrackedValue)} with no trade history` : undefined}
+            sub={accountLevel
+              ? `Value − ${fmt(netDeposited)} net deposited`
+              : untrackedValue > 0.5 ? `Excludes ${fmt(untrackedValue)} with no trade history — load account history` : undefined}
             positive={plCost > 0 && allTimeGain > 0}
             negative={plCost > 0 && allTimeGain < 0}
           />
           <KPICard
-            label="Return (tracked)"
+            label={accountLevel ? "Return" : "Return (tracked)"}
             value={plCost > 0 ? `${allTimePct >= 0 ? "+" : ""}${allTimePct.toFixed(1)}%` : "—"}
             positive={plCost > 0 && allTimePct > 0}
             negative={plCost > 0 && allTimePct < 0}

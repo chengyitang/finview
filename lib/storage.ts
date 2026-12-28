@@ -1,4 +1,4 @@
-import type { OkxBill } from "@/lib/okxBills";
+import type { OkxBill, CryptoSnapshot } from "@/lib/okxBills";
 import { Grant, Company, Transaction, IncomeEntry, TaxEntry, RetirementAccount, ExpenseEntry, NetWorthItem, NetWorthSnapshot, CryptoTransaction, VehicleEntry } from "@/types";
 
 // Sync hook — set by DriveSync component at runtime to avoid circular imports
@@ -53,10 +53,10 @@ export const saveExpenses = (v: ExpenseEntry[]): void => { save("fv_expenses", v
 // Crypto
 export const loadCryptoTransactions = (): CryptoTransaction[] => load("fv_crypto_txns", []);
 export const saveCryptoTransactions = (v: CryptoTransaction[]): void => { save("fv_crypto_txns", v); triggerSync(); };
-export const loadCryptoSnapshot = (): { valueUSD: number; updatedAt: string } | null => load("fv_crypto_snapshot", null);
+export const loadCryptoSnapshot = (): CryptoSnapshot | null => load("fv_crypto_snapshot", null);
 export const loadOkxBills = (): OkxBill[] => load("fv_okx_bills", []);
 export const saveOkxBills = (v: OkxBill[]): void => { save("fv_okx_bills", v); triggerSync(); };
-export const saveCryptoSnapshot = (v: { valueUSD: number; updatedAt: string }): void => save("fv_crypto_snapshot", v);
+export const saveCryptoSnapshot = (v: CryptoSnapshot): void => save("fv_crypto_snapshot", v);
 
 // Vehicles
 export const loadVehicles = (): VehicleEntry[] => load("fv_vehicles", []);
