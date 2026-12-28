@@ -18,7 +18,7 @@ import { normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
 import type { PriceSeries } from "@/lib/yahooFinance";
 import {
-  BENCH_TICKER, FX_TICKER, SLEEVE_LABELS, SleeveKey, Sleeve, Prices,
+  BENCHMARKS, BenchKey, FX_TICKER, SLEEVE_LABELS, benchmarkSeries, SleeveKey, Sleeve, Prices,
   buildGrid, brokerageSleeve, cryptoSleeve, cryptoTicker, evaluate, firstActiveIndex,
   okxAccountSleeve, retirementSleeve, rsuSleeve, todayISO,
 } from "@/lib/performance";
@@ -26,6 +26,7 @@ import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } fro
 
 const ALL_SLEEVES: SleeveKey[] = ["brokerage", "401k", "hsa", "ira", "crypto", "rsu"];
 const SETTINGS_KEY = "fv_perf_sleeves"; // UI preference only — not synced
+const BENCH_KEY = "fv_perf_bench"; // UI preference only — not synced
 const PERIODS = ["All", "YTD", "1Y", "3Y", "5Y"] as const;
 type Period = (typeof PERIODS)[number];
 const STABLE = new Set(["USDT", "USDC", "DAI", "USDG", "FDUSD", "PYUSD", "TUSD", "BUSD", "USD"]);
@@ -79,7 +80,7 @@ function loadData(): Data {
 }
 
 function tickersFor(d: Data): string[] {
-  const set = new Set<string>([BENCH_TICKER, FX_TICKER]);
+  const set = new Set<string>([...Object.values(BENCHMARKS).map((b) => b.ticker), FX_TICKER]);
   for (const t of d.txs) set.add(normalizeTicker(t.ticker));
   for (const t of d.crypto) if (!STABLE.has(t.symbol.toUpperCase())) set.add(cryptoTicker(t.symbol));
   for (const c of [...Object.keys(d.snap?.holdings ?? {}), ...externalBills(d.bills).map((b) => b.ccy)]) {
@@ -99,6 +100,7 @@ export default function PerformancePage() {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState<SleeveKey[]>(ALL_SLEEVES);
   const [period, setPeriod] = useState<Period>("All");
+  const [benchKey, setBenchKey] = useState<BenchKey>("VOO");
   const [openRow, setOpenRow] = useState<SleeveKey | "total" | null>(null);
 
   useEffect(() => {
@@ -121,11 +123,18 @@ export default function PerformancePage() {
       })
     ).then((entries) => {
       if (saved) setEnabled(saved);
+      const b = localStorage.getItem(BENCH_KEY);
+      if (b && b in BENCHMARKS) setBenchKey(b as BenchKey);
       setData(d);
       setPrices(Object.fromEntries(entries));
       setLoading(false);
     });
   }, []);
+
+  function pickBench(k: BenchKey) {
+    setBenchKey(k);
+    localStorage.setItem(BENCH_KEY, k);
+  }
 
   function toggle(k: SleeveKey) {
     const next = enabled.includes(k) ? enabled.filter((x) => x !== k) : [...enabled, k];
@@ -136,7 +145,7 @@ export default function PerformancePage() {
   if (!data || loading) {
     return (
       <div className="page max-w-7xl">
-        <h1 className="page-title">Performance vs VOO</h1>
+        <h1 className="page-title">Performance</h1>
         <p className="page-sub mb-6 sm:mb-8">Loading price history for your holdings…</p>
         <div className="card p-5 sm:p-7 mb-6 grid gap-6 lg:grid-cols-[1fr_1.5fr]">
           <div className="space-y-3">
@@ -181,9 +190,13 @@ export default function PerformancePage() {
   }
   if (data.grants.length) available.rsu = rsuSleeve(data.grants, data.companies, grid, prices, warnings);
 
-  const bench = prices[BENCH_TICKER];
-  if (!bench) warnings.push("Could not load VOO history — benchmark figures are unavailable.");
-  else if (bench.dates[0] > data.from) warnings.push(`VOO history starts ${bench.dates[0]}; earlier flows use its first price.`);
+  const B = BENCHMARKS[benchKey].label;
+  const bench = benchmarkSeries(benchKey, prices);
+  if (!bench) warnings.push(`Could not load ${B} history — benchmark figures are unavailable.`);
+  else if (bench.dates[0] > data.from) warnings.push(`${B} history starts ${bench.dates[0]}; earlier flows use its first price.`);
+  if (BENCHMARKS[benchKey].currency === "TWD" && !prices[FX_TICKER]) {
+    warnings.push(`Could not load USD/TWD history — ${B} is converted at a fallback rate of 30.`);
+  }
   if (!prices[FX_TICKER] && data.txs.some((t) => normalizeTicker(t.ticker).endsWith(".TW"))) {
     warnings.push("Could not load USD/TWD history — Taiwan holdings use a fallback rate of 30.");
   }
@@ -235,12 +248,22 @@ export default function PerformancePage() {
     <div className="page max-w-7xl">
       <div className="flex flex-wrap items-end justify-between gap-3 mb-6 sm:mb-8">
         <div>
-          <h1 className="page-title">Performance vs VOO</h1>
+          <h1 className="page-title">Performance vs {B}</h1>
           <p className="page-sub">
-            Would you have done better putting the same money into VOO on the same dates?
+            Would you have done better putting the same money into {BENCHMARKS[benchKey].name} on the same dates?
           </p>
         </div>
-        {hasAny && periodToolbar}
+        {hasAny && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="segmented" aria-label="Compare with">
+              {(Object.keys(BENCHMARKS) as BenchKey[]).map((k) => (
+                <button key={k} onClick={() => pickBench(k)} data-active={benchKey === k}
+                  title={BENCHMARKS[k].name}>vs {BENCHMARKS[k].label}</button>
+              ))}
+            </div>
+            {periodToolbar}
+          </div>
+        )}
       </div>
 
       {!hasAny ? (
@@ -250,7 +273,7 @@ export default function PerformancePage() {
           </div>
           <p className="font-semibold">Nothing to compare yet</p>
           <p className="mt-1 text-sm text-muted max-w-md mx-auto">
-            Add stock trades, retirement balances, crypto or RSU grants, and this page will compare them with VOO.
+            Add stock trades, retirement balances, crypto or RSU grants, and this page will compare them with an index fund.
           </p>
           <Link href="/investment/portfolio" className="mt-5 btn-primary inline-flex">
             <Icon name="plus" className="w-4 h-4" />Add a trade
@@ -277,7 +300,7 @@ export default function PerformancePage() {
 
           {!total ? (
             <section className="card p-8 text-center text-sm text-muted">
-              Pick at least one account above to see how it compares with VOO.
+              Pick at least one account above to see how it compares with {B}.
             </section>
           ) : (
             <>
@@ -296,18 +319,18 @@ export default function PerformancePage() {
                       {hideValues ? (ahead ? "Ahead" : "Behind") : usd(Math.abs(diff))}
                     </p>
                     <p className="mt-1 text-sm text-muted">
-                      {ahead ? "ahead of" : "behind"} putting the same money into VOO
+                      {ahead ? "ahead of" : "behind"} putting the same money into {B}
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 min-h-6">
                       {diffPct != null && (
                         <span className={ahead ? "chip-pos" : "chip-neg"}>
                           <Icon name={ahead ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" />
-                          {ahead ? "+" : "−"}{Math.abs(diffPct * 100).toFixed(1)}% vs VOO
+                          {ahead ? "+" : "−"}{Math.abs(diffPct * 100).toFixed(1)}% vs {B}
                         </span>
                       )}
                       {totalEdge != null && (
                         <span className="text-xs text-subtle">
-                          {pct(total.xirr)} a year vs VOO&apos;s {pct(total.shadowXirr)}
+                          {pct(total.xirr)} a year vs {B}&apos;s {pct(total.shadowXirr)}
                         </span>
                       )}
                     </div>
@@ -320,7 +343,7 @@ export default function PerformancePage() {
                       </div>
                       <div>
                         <dt className="flex items-center gap-1.5 text-xs text-subtle">
-                          <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />In VOO
+                          <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />In {B}
                         </dt>
                         <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(total.shadowEnd))}</dd>
                       </div>
@@ -345,7 +368,7 @@ export default function PerformancePage() {
                             formatter={(v, name) => [m(usd(Number(v))), name]} />
                           <Line type="stepAfter" dataKey="invested" name="Put in" stroke="var(--subtle)"
                             strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
-                          <Line type="monotone" dataKey="shadow" name="Same money in VOO" stroke="var(--series-2)"
+                          <Line type="monotone" dataKey="shadow" name={`Same money in ${B}`} stroke="var(--series-2)"
                             strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                           <Line type="monotone" dataKey="value" name="You" stroke="var(--series-1)"
                             strokeWidth={2.25} dot={false} activeDot={{ r: 5 }} />
@@ -359,20 +382,20 @@ export default function PerformancePage() {
               {/* KPIs */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
                 <KPICard label="Yearly return" value={pct(total.xirr)}
-                  sub={`VOO, same deposits: ${pct(total.shadowXirr)}`}
+                  sub={`${B}, same deposits: ${pct(total.shadowXirr)}`}
                   positive={beats(total.xirr, total.shadowXirr)} negative={beats(total.shadowXirr, total.xirr)}
-                  hint="What your money actually earned per year, counting when you added it (XIRR). The fairest comparison with VOO." />
+                  hint={`What your money actually earned per year, counting when you added it (XIRR). The fairest comparison with ${B}.`} />
                 <KPICard label="Picking skill" value={pct(total.twrAnnualized)}
-                  sub={`VOO: ${pct(total.benchAnnualized)} a year`}
+                  sub={`${B}: ${pct(total.benchAnnualized)} a year`}
                   positive={beats(total.twrAnnualized, total.benchAnnualized)} negative={beats(total.benchAnnualized, total.twrAnnualized)}
                   hint="Yearly return with the timing and size of deposits removed (time-weighted return). Shows how well your picks did, like a fund's reported return." />
                 <KPICard label="Total gain" value={`${total.gain < 0 ? "−" : "+"}${usd(Math.abs(total.gain))}`}
                   sub={`On ${usd(total.netFlows)} added in this period`}
                   positive={total.gain > 0} negative={total.gain < 0} />
                 <KPICard label="Growth since start" value={pct(total.twr)}
-                  sub={`VOO: ${pct(total.benchTwr)}`}
+                  sub={`${B}: ${pct(total.benchTwr)}`}
                   positive={beats(total.twr, total.benchTwr)} negative={beats(total.benchTwr, total.twr)}
-                  hint="How much $1 kept invested the whole time would have grown (cumulative time-weighted return), next to VOO's total return." />
+                  hint={`How much $1 kept invested the whole time would have grown (cumulative time-weighted return), next to ${B}'s total return.`} />
               </div>
 
               <div className="grid gap-4 sm:gap-6 lg:grid-cols-2 lg:items-start mb-6">
@@ -382,7 +405,7 @@ export default function PerformancePage() {
                     <p className="card-title">Growth of $1</p>
                     <div className="flex items-center gap-3 text-xs text-subtle">
                       <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />You</span>
-                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />VOO</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />{B}</span>
                     </div>
                   </div>
                   <p className="text-xs text-subtle mb-4">Time-weighted, so deposits don&apos;t move the line</p>
@@ -401,7 +424,7 @@ export default function PerformancePage() {
                         <Tooltip labelFormatter={(l) => shortDate(String(l))}
                           formatter={(v, name) => [`${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`, name]} />
                         <ReferenceLine y={0} stroke="var(--line-strong)" />
-                        <Line type="monotone" dataKey="benchPct" name="VOO" stroke="var(--series-2)" strokeWidth={2}
+                        <Line type="monotone" dataKey="benchPct" name={B} stroke="var(--series-2)" strokeWidth={2}
                           dot={false} activeDot={{ r: 4 }} />
                         <Area type="monotone" dataKey="twrPct" name="You" stroke="var(--series-1)" strokeWidth={2.25}
                           fill="url(#perfGrow)" dot={false} activeDot={{ r: 5 }} />
@@ -414,7 +437,7 @@ export default function PerformancePage() {
                 <section className="card overflow-hidden">
                   <div className="px-5 sm:px-6 pt-5 pb-3">
                     <p className="card-title">By account</p>
-                    <p className="mt-0.5 text-xs text-subtle">Yearly return vs the same deposits into VOO · tap for details</p>
+                    <p className="mt-0.5 text-xs text-subtle">Yearly return vs the same deposits into {B} · tap for details</p>
                   </div>
                   <ul className="divide-y divide-line border-t border-line">
                     {[...rows, { key: "total" as const, r: total }].map(({ key, r }) => {
@@ -438,7 +461,7 @@ export default function PerformancePage() {
                             </div>
                             <div className="text-right shrink-0">
                               <p className="text-sm font-semibold tabular-nums">{pct(r.xirr)}</p>
-                              <p className="text-xs text-subtle tabular-nums">VOO {pct(r.shadowXirr)}</p>
+                              <p className="text-xs text-subtle tabular-nums">{B} {pct(r.shadowXirr)}</p>
                             </div>
                             <span className={`w-20 shrink-0 text-center ${e == null ? "chip" : e >= 0 ? "chip-pos" : "chip-neg"}`}>
                               {e == null ? "—" : `${e >= 0 ? "+" : "−"}${Math.abs(e * 100).toFixed(1)} pts`}
@@ -449,12 +472,12 @@ export default function PerformancePage() {
                             <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 px-5 sm:px-6 pb-4 text-sm">
                               {([
                                 ["Value now", m(usd(r.endValue))],
-                                ["Same money in VOO", m(usd(r.shadowEnd))],
+                                [`Same money in ${B}`, m(usd(r.shadowEnd))],
                                 ["Added in period", m(usd(r.netFlows))],
                                 ["Picking skill", pct(r.twrAnnualized)],
-                                ["VOO", `${pct(r.benchAnnualized)} a year`],
+                                [B, `${pct(r.benchAnnualized)} a year`],
                                 ["Measured from", shortDate(r.startDate)],
-                              ] as const).map(([l, v]) => (
+                              ] as [string, string][]).map(([l, v]) => (
                                 <div key={l}>
                                   <dt className="text-xs text-subtle">{l}</dt>
                                   <dd className="mt-0.5 font-medium tabular-nums">{v}</dd>
@@ -490,9 +513,10 @@ export default function PerformancePage() {
               <Icon name="chevronDown" className="w-3.5 h-3.5 ml-auto text-subtle transition-transform group-open:rotate-180" />
             </summary>
             <ul className="mt-3 list-disc pl-4 space-y-1.5 leading-relaxed">
-              <li><b>Same money in VOO</b> sends each of your deposits and withdrawals into VOO, dividends reinvested, on the same date. It is the like-for-like comparison.</li>
-              <li><b>Yearly return</b> is the money-weighted return (XIRR): it counts when you added money, so it answers &quot;how did my dollars do&quot;. The &quot;pts&quot; next to each account is the difference from VOO&apos;s XIRR with the same deposits.</li>
-              <li><b>Picking skill</b> and <b>Growth of $1</b> are the time-weighted return (TWR): monthly returns chained together (Modified Dietz), so the size and timing of deposits don&apos;t affect it. Compare it with VOO&apos;s total return.</li>
+              <li><b>Same money in {B}</b> sends each of your deposits and withdrawals into {B}, dividends reinvested, on the same date. It is the like-for-like comparison.</li>
+              <li><b>0050</b> is priced in TWD and converted to USD at each day&apos;s USD/TWD rate, the same way your Taiwan stocks are, so the exchange rate is part of its return.</li>
+              <li><b>Yearly return</b> is the money-weighted return (XIRR): it counts when you added money, so it answers &quot;how did my dollars do&quot;. The &quot;pts&quot; next to each account is the difference from {B}&apos;s XIRR with the same deposits.</li>
+              <li><b>Picking skill</b> and <b>Growth of $1</b> are the time-weighted return (TWR): monthly returns chained together (Modified Dietz), so the size and timing of deposits don&apos;t affect it. Compare it with {B}&apos;s total return.</li>
               <li><b>Deposits:</b> brokerage buys add money; sells and cash dividends take it out. Retirement contributions and employer match add money in the middle of each month. Each vested RSU counts as added money at that day&apos;s price. Crypto deposits add money; withdrawals take it out.</li>
               <li><b>Retirement accounts</b> only have a balance at each entry. Between two entries, a constant monthly return is solved for that links them given the contributions. The first entry&apos;s balance counts as an opening deposit, so no return is credited before it. After the latest entry, the balance is held flat.</li>
               <li><b>HSA</b> uses the invested balance and money moved into investments, if you entered them on the HSA page.</li>

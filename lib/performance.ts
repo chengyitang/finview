@@ -89,6 +89,23 @@ function fxAt(prices: Prices, date: string): number {
   return priceAt(prices[FX_TICKER], date, "close") ?? 30;
 }
 
+export const BENCHMARKS = {
+  VOO: { ticker: "VOO", label: "VOO", name: "Vanguard S&P 500 ETF", currency: "USD" },
+  "0050": { ticker: "0050.TW", label: "0050", name: "Yuanta Taiwan Top 50 ETF", currency: "TWD" },
+} as const;
+export type BenchKey = keyof typeof BENCHMARKS;
+
+/** The benchmark's daily series in USD. TWD benchmarks are converted at each day's USD/TWD rate,
+ *  so (like Taiwan holdings) currency moves are part of their return. */
+export function benchmarkSeries(key: BenchKey, prices: Prices): PriceSeries | undefined {
+  const b = BENCHMARKS[key];
+  const s = prices[b.ticker];
+  if (!s || b.currency === "USD") return s;
+  const fx = s.dates.map((d) => fxAt(prices, d));
+  const conv = (xs: number[]) => xs.map((v, i) => v / fx[i]);
+  return { dates: s.dates, close: conv(s.close), adj: conv(s.adj), splitAdj: conv(s.splitAdj) };
+}
+
 // ── Sleeve builders ──────────────────────────────────────────────────────────
 
 export function brokerageSleeve(txs: Transaction[], grid: string[], prices: Prices, warnings: string[]): Sleeve {

@@ -22,7 +22,7 @@ const features = [
   {
     title: "Performance vs VOO",
     href: "/investment/performance",
-    desc: "All accounts combined — brokerage, 401(k), HSA, IRA, crypto, vested RSUs. XIRR and TWR against VOO with the same cash flows.",
+    desc: "All accounts combined — brokerage, 401(k), HSA, IRA, crypto, vested RSUs. XIRR and TWR against VOO or Taiwan 0050 with the same cash flows.",
     icon: "🏁",
   },
 ];

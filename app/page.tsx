@@ -302,7 +302,7 @@ export default function HomePage() {
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-warn-soft text-warn"><Icon name="trophy" className="w-5 h-5" /></span>
           <div className="min-w-0">
             <p className="text-xs text-subtle">Performance</p>
-            <p className="font-semibold">All accounts vs VOO</p>
+            <p className="font-semibold">All accounts vs VOO or 0050</p>
           </div>
         </Link>
       </div>

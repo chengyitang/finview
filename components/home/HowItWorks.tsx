@@ -27,7 +27,7 @@ export const HOW_IT_WORKS = [
     title: "Performance vs VOO",
     items: [
       { label: "Scope", detail: "Brokerage, 401(k), HSA (invested part), IRA, crypto and vested RSUs combined into one USD cash-flow series. Each account can be toggled." },
-      { label: "XIRR", detail: "Money-weighted annual return: counts when and how much you added. Compared against a shadow portfolio that puts the exact same cash flows into VOO (dividends reinvested) on the same dates." },
+      { label: "XIRR", detail: "Money-weighted annual return: counts when and how much you added. Compared against a shadow portfolio that puts the exact same cash flows into VOO or 0050 (dividends reinvested) on the same dates." },
       { label: "TWR", detail: "Time-weighted return, chained monthly (Modified Dietz), compared with VOO's total return. Not affected by contribution timing." },
       { label: "Estimates", detail: "Retirement balances between entries and crypto values between deposits are interpolated; the page lists every estimate under Data notes." },
     ],
