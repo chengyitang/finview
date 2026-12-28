@@ -12,19 +12,19 @@ import {
 
 const CATEGORIES: ExpenseCategory[] = [
   "Housing", "Food", "Transport", "Healthcare",
-  "Entertainment", "Subscriptions", "Education", "Shopping", "Personal", "Other",
+  "Entertainment", "Subscriptions", "Education", "Shopping", "Travel", "Other",
 ];
 
 const SUBCATEGORIES: Record<ExpenseCategory, string[]> = {
   Housing:       ["Rent", "Mortgage", "Utilities", "Insurance", "Maintenance", "HOA", "Other"],
   Food:          ["Grocery", "Dining Out", "Drinks", "Snacks", "Coffee", "Other"],
-  Transport:     ["Gas", "Public Transit", "Taxi / Ride Share", "Parking", "Flight", "Car Insurance", "Other"],
-  Healthcare:    ["Doctor Visit", "Pharmacy", "Dental", "Vision", "Insurance", "Gym / Fitness", "Other"],
-  Entertainment: ["Movies / Shows", "Games", "Sports", "Events / Concerts", "Books", "Other"],
+  Transport:     ["Gas", "Public Transit", "Parking", "Car Insurance", "Other"],
+  Healthcare:    ["Doctor Visit", "Pharmacy", "Dental", "Vision", "Insurance", "Gym / Fitness", "Haircut / Salon", "Beauty / Skincare", "Other"],
+  Entertainment: ["Movies / Shows", "Games", "Sports", "Events / Concerts", "Other"],
   Subscriptions: ["Streaming", "Software", "News / Media", "Membership", "Cloud Storage", "Other"],
   Education:     ["Tuition", "Books / Materials", "Online Course", "Training", "Other"],
   Shopping:      ["Clothing", "Electronics", "Furniture", "Household", "Accessories", "Other"],
-  Personal:      ["Haircut / Salon", "Beauty / Skincare", "Laundry", "Gifts", "Other"],
+  Travel:        ["Flight", "Hotel / Lodging", "Car Rental", "Rides (Lyft / Uber)", "Tours / Activities", "Travel Insurance", "Other"],
   Other:         ["Other"],
 };
 
@@ -37,7 +37,7 @@ const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
   Subscriptions: "#8b5cf6",
   Education:     "#14b8a6",
   Shopping:      "#fb923c",
-  Personal:      "#a78bfa",
+  Travel:        "#a78bfa",
   Other:         "#71717a",
 };
 

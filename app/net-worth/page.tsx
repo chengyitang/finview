@@ -128,6 +128,20 @@ export default function NetWorthPage() {
   const netWorth = totalAssets - totalLiabilities;
   const debtToAsset = totalAssets > 0 ? (totalLiabilities / totalAssets) * 100 : 0;
 
+  // Asset allocation — TW is stored in USD; US is derived so the split always sums to the portfolio total
+  const twStockUSD = portfolioYear ? (assetsHistory.TW?.[portfolioYear] ?? 0) : 0;
+  const usStockUSD = portfolioUSD - twStockUSD;
+  const manualByCategory = (cats: AssetCategory[]) =>
+    items.filter((i) => cats.includes(i.category as AssetCategory)).reduce((s, i) => s + itemToUSD(i), 0);
+  const allocation = [
+    { label: "US Stock", value: usStockUSD + manualByCategory(["rsu_equity"]), color: "#3b82f6", note: "Portfolio + RSU / Equity entries" },
+    { label: "TW Stock", value: twStockUSD, color: "#22d3ee", note: "Portfolio (.TW tickers)" },
+    { label: "Crypto", value: cryptoUSD, color: "#f59e0b", note: "OKX snapshot" },
+    { label: "Cash", value: manualByCategory(["cash"]) + retirementTotal, color: "#10b981", note: "Bank accounts + 401(k), HSA, IRA" },
+    { label: "Physical Assets", value: vehicleTotal + manualByCategory(["vehicle", "real_estate"]), color: "#a78bfa", note: "Vehicles + Real Estate" },
+    { label: "Other", value: manualByCategory(["other_asset"]), color: "#71717a", note: "Other Asset entries" },
+  ].filter((row) => row.label !== "Other" || row.value > 0);
+
   useEffect(() => {
     if (totalAssets === 0 && totalLiabilities === 0) return;
     const today = new Date().toISOString().slice(0, 10);
@@ -292,6 +306,55 @@ export default function NetWorthPage() {
                 dot={{ fill: "#3b82f6", r: 4 }} activeDot={{ r: 6 }} />
             </LineChart>
           </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* Asset Allocation */}
+      {totalAssets > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl mb-6 overflow-hidden">
+          <div className="px-5 py-3 border-b border-gray-100 dark:border-zinc-800">
+            <span className="font-semibold text-sm">Asset Allocation</span>
+            <span className="ml-2 text-xs text-zinc-400 dark:text-zinc-500">Share of total assets</span>
+          </div>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
+                <th className="text-left px-4 py-2">Category</th>
+                <th className="text-right px-4 py-2">Value</th>
+                <th className="text-right px-4 py-2 w-16">%</th>
+                <th className="px-4 py-2 w-1/3 hidden sm:table-cell"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {allocation.map((row) => {
+                const pct = (row.value / totalAssets) * 100;
+                return (
+                  <tr key={row.label} className="border-b border-gray-100 dark:border-zinc-800/50 last:border-0">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: row.color }} />
+                        <div>
+                          <p className="font-medium text-zinc-800 dark:text-zinc-200">{row.label}</p>
+                          <p className="text-xs text-zinc-400 dark:text-zinc-500">{row.note}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-zinc-700 dark:text-zinc-300">
+                      {row.value > 0 ? fmt(row.value) : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+                      {pct.toFixed(1)}%
+                    </td>
+                    <td className="px-4 py-3 hidden sm:table-cell">
+                      <div className="h-2 rounded-full bg-gray-100 dark:bg-zinc-800 overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: row.color }} />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

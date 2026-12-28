@@ -42,7 +42,11 @@ export const loadRetirement = (): RetirementAccount[] => load("fv_retirement", [
 export const saveRetirement = (v: RetirementAccount[]): void => { save("fv_retirement", v); triggerSync(); };
 
 // Expenses
-export const loadExpenses = (): ExpenseEntry[] => load("fv_expenses", []);
+// "Personal" was merged into "Healthcare"
+export const loadExpenses = (): ExpenseEntry[] =>
+  load<ExpenseEntry[]>("fv_expenses", []).map((e) =>
+    (e.category as string) === "Personal" ? { ...e, category: "Healthcare" } : e
+  );
 export const saveExpenses = (v: ExpenseEntry[]): void => { save("fv_expenses", v); triggerSync(); };
 
 // Crypto
