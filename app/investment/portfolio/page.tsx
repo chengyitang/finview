@@ -4,18 +4,16 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Transaction, ActivePosition, ClosedPosition } from "@/types";
 import { loadTransactions, saveTransactions, loadAssetsHistory, saveAssetsHistory } from "@/lib/storage";
 import { normalizeTicker, detectCurrency, aggregatePortfolio } from "@/lib/portfolio";
-import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
 import {
-  PieChart, Pie, Cell, Tooltip, LineChart, Line, CartesianGrid, XAxis, YAxis,
+  Tooltip, AreaChart, Area, CartesianGrid, XAxis, YAxis,
   ResponsiveContainer, ReferenceLine,
 } from "recharts";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
 const TX_TYPES = ["Buy", "Sell", "Dividend", "Split"] as const;
-const COLORS = ["#3b82f6", "#22d3ee", "#f59e0b", "#10b981", "#f43f5e", "#8b5cf6", "#ec4899", "#14b8a6"];
 
 const EMPTY_FORM = {
   date: new Date().toISOString().slice(0, 10),
@@ -31,7 +29,6 @@ const fmt2 = (n: number) =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
-const INPUT = "input";
 
 type MarketFilter = "all" | "US" | "TW";
 
@@ -42,10 +39,11 @@ export default function PortfolioPage() {
   const [fxRate, setFxRate] = useState<number>(30);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [changes, setChanges] = useState<Record<string, number>>({});
+  const [changePcts, setChangePcts] = useState<Record<string, number>>({});
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
   const [activeTab, setActiveTab] = useState<"active" | "closed" | "transactions">("active");
   const [marketFilter, setMarketFilter] = useState<MarketFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,6 +84,7 @@ export default function PortfolioPage() {
 
     const priceMap: Record<string, number> = {};
     const changeMap: Record<string, number> = {};
+    const changePctMap: Record<string, number> = {};
     const failedTickers: string[] = [];
     await Promise.allSettled(
       activeSyms.map(async (sym) => {
@@ -98,6 +97,7 @@ export default function PortfolioPage() {
             failedTickers.push(sym);
           }
           if (data.change != null) changeMap[sym] = data.change;
+          if (data.changePercent != null) changePctMap[sym] = data.changePercent;
         } catch {
           failedTickers.push(sym);
         }
@@ -108,6 +108,8 @@ export default function PortfolioPage() {
     }
     setPrices(priceMap);
     setChanges(changeMap);
+    setChangePcts(changePctMap);
+    setUpdatedAt(new Date());
     setLoading(false);
   }, [addToast]);
 
@@ -588,7 +590,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
       )
     : filteredTransactions;
 
-  const cSym = "$";
+  const cSym = displayCurrency === "TWD" ? "NT$" : "$";
   const totalAssets = filteredActive.reduce((s, p) => s + p.marketValue, 0);
   const totalReturn = filteredActive.reduce((s, p) => s + p.totalReturn, 0) + filteredClosed.reduce((s, p) => s + p.totalReturn, 0);
   const totalDivs = filteredActive.reduce((s, p) => s + p.totalDividends, 0) + filteredClosed.reduce((s, p) => s + p.totalDividends, 0);
@@ -610,8 +612,23 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   snapshotUSRef.current  = toUSD(active.filter((p) => p.currency === "USD").reduce((s, p) => s + p.marketValue, 0));
   snapshotTWRef.current  = toUSD(active.filter((p) => p.currency === "TWD").reduce((s, p) => s + p.marketValue, 0));
 
-  const pieData = filteredActive.filter((p) => p.marketValue > 0).map((p) => ({ name: p.symbol, value: p.marketValue }));
-  const pieTotalValue = pieData.reduce((s, p) => s + p.value, 0);
+  // ── Allocation: largest holdings, the rest folded into "Other" ──
+  const allocTotal = filteredActive.reduce((s, p) => s + Math.max(0, p.marketValue), 0);
+  const sortedByValue = [...filteredActive].filter((p) => p.marketValue > 0).sort((a, b) => b.marketValue - a.marketValue);
+  const TOP_N = 7;
+  const allocRows = sortedByValue.slice(0, TOP_N).map((p) => ({ key: p.symbol, label: p.symbol, sub: p.stockName, value: p.marketValue }));
+  const restValue = sortedByValue.slice(TOP_N).reduce((s, p) => s + p.marketValue, 0);
+  if (restValue > 0) allocRows.push({ key: "__other", label: "Other", sub: `${sortedByValue.length - TOP_N} holdings`, value: restValue });
+  const usValue = filteredActive.filter((p) => p.currency === "USD").reduce((s, p) => s + p.marketValue, 0);
+  const twValue = filteredActive.filter((p) => p.currency === "TWD").reduce((s, p) => s + p.marketValue, 0);
+
+  // ── Today's movers ──
+  const movers = filteredActive
+    .filter((p) => changePcts[p.symbol] != null)
+    .map((p) => ({ p, pct: changePcts[p.symbol] }))
+    .sort((a, b) => b.pct - a.pct);
+  const gainers = movers.filter((x) => x.pct > 0).slice(0, 3);
+  const losers = movers.filter((x) => x.pct < 0).reverse().slice(0, 3);
 
   const marketHistory = assetsHistory[marketFilter] ?? {};
   const assetsChartData = Object.entries(marketHistory)
@@ -621,208 +638,239 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
       value: parseFloat((displayCurrency === "TWD" ? usd * fxRate : usd).toFixed(2)),
     }));
 
-  const btnFilter = (f: MarketFilter) =>
-    `px-3 py-1 rounded-lg text-sm font-medium border transition-colors ${
-      marketFilter === f
-        ? "bg-accent border-accent text-white"
-        : "border-line-strong text-muted hover:bg-surface-2"
-    }`;
+  const costBasis = filteredActive.reduce((s, p) => s + p.avgCost * p.shares, 0);
+  const unrealized = filteredActive.reduce((s, p) => s + p.capitalGain, 0);
+  const unrealizedPct = costBasis > 0 ? (unrealized / costBasis) * 100 : 0;
+  const compact = (n: number) =>
+    Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : Math.abs(n) >= 1_000 ? `${(n / 1_000).toFixed(0)}k` : `${Math.round(n)}`;
+  const signed = (n: number) => `${n >= 0 ? "+" : "−"}${cSym}${fmt2(Math.abs(n))}`;
+  const tone = (n: number) => (n > 0 ? "text-pos" : n < 0 ? "text-neg" : "text-subtle");
+  const sharesFmt = (n: number) => n.toFixed(n % 1 === 0 ? 0 : 2);
 
   return (
     <>
     <div className="page max-w-7xl">
-      <div className="mb-4">
-        <h1 className="page-title">Stock Portfolio</h1>
-        <p className="text-muted text-sm">Live prices via Yahoo Finance.</p>
+      {/* Header */}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="page-title">Stock Portfolio</h1>
+          <p className="page-sub">
+            US &amp; Taiwan stocks, live prices via Yahoo Finance
+            {updatedAt && !loading && <> · updated {updatedAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</>}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented" aria-label="Market">
+            {(["all", "US", "TW"] as const).map((f) => (
+              <button key={f} onClick={() => setMarketFilter(f)} data-active={marketFilter === f}>{f === "all" ? "All" : f}</button>
+            ))}
+          </div>
+          <div className="segmented" aria-label="Currency">
+            {(["USD", "TWD"] as const).map((c) => (
+              <button key={c} onClick={() => setDisplayCurrency(c)} data-active={displayCurrency === c}>{c}</button>
+            ))}
+          </div>
+          <button onClick={() => fetchPricesAndFx(transactions)} disabled={loading} className="icon-btn" aria-label="Refresh prices" title="Refresh prices">
+            <svg className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+            </svg>
+          </button>
+          <button onClick={() => { if (editingTxId) cancelEditTx(); setShowForm(true); setActiveTab("transactions"); }} className="btn-primary btn-sm">
+            <Icon name="plus" className="w-4 h-4" />Add trade
+          </button>
+        </div>
       </div>
 
-      <div className="card mb-4 overflow-hidden">
-        <button
-          onClick={() => setShowFilters(!showFilters)}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
-        >
-          <span className="font-semibold text-sm">Filters</span>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-subtle">
-              {marketFilter === "all" ? "All markets" : marketFilter} · {displayCurrency}
-            </span>
-            <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showFilters ? "rotate-180" : ""}`} />
-          </div>
-        </button>
-        {showFilters && (
-          <div className="px-5 pb-4 border-t border-line pt-4">
-            <div className="flex flex-wrap gap-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-muted">Market:</span>
-                {(["all", "US", "TW"] as const).map((f) => (
-                  <button key={f} onClick={() => setMarketFilter(f)} className={btnFilter(f)}>
-                    {f === "all" ? "All" : f}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-muted">Currency:</span>
-                {(["USD", "TWD"] as const).map((c) => (
-                  <button key={c} onClick={() => setDisplayCurrency(c)}
-                    className={`px-3 py-1 rounded-lg text-sm font-medium border transition-colors ${
-                      displayCurrency === c
-                        ? "bg-accent border-accent text-white"
-                        : "border-line-strong text-muted hover:bg-surface-2"
-                    }`}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-              <button onClick={() => fetchPricesAndFx(transactions)}
-                className="btn-secondary btn-sm">
-                {loading ? "Refreshing..." : "Refresh Prices"}
-              </button>
+      {/* Hero */}
+      <section className="card relative overflow-hidden p-5 sm:p-7 mb-6">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_90%_at_100%_0%,var(--accent-soft),transparent)]" />
+        <div className="relative grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-center">
+          <div>
+            <p className="kicker">Market value{marketFilter !== "all" ? ` · ${marketFilter}` : ""}</p>
+            <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{cSym}{fmt2(totalAssets)}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className={todayPL > 0 ? "chip-pos" : todayPL < 0 ? "chip-neg" : "chip"}>
+                <Icon name={todayPL >= 0 ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" />
+                {loading ? "Loading…" : `${signed(todayPL)} · ${fmtPct(todayPLPct)}`}
+              </span>
+              <span className="text-xs text-subtle">today</span>
             </div>
-            {displayCurrency === "TWD" && (
-              <p className="text-xs text-subtle mt-2">USD/TWD rate: {fxRate.toFixed(2)}</p>
+            <dl className="mt-6 grid grid-cols-3 gap-4 text-sm">
+              <div>
+                <dt className="text-xs text-subtle">Total P/L</dt>
+                <dd className={`mt-0.5 font-semibold tabular-nums ${tone(totalReturn)}`}>{signed(totalReturn)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Unrealized</dt>
+                <dd className={`mt-0.5 font-semibold tabular-nums ${tone(unrealized)}`}>{fmtPct(unrealizedPct)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-subtle">Dividends</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">{cSym}{fmt2(totalDivs)}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="h-44 sm:h-52 -mx-2">
+            {assetsChartData.length > 1 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={assetsChartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <defs>
+                    <linearGradient id="pfGrow" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis dataKey="year" tickLine={false} axisLine={false} />
+                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={compact} />
+                  <Tooltip formatter={(v) => [`${cSym}${fmt2(Number(v))}`, "Year-end value"]} />
+                  <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2.25} fill="url(#pfGrow)"
+                    dot={{ r: 3, fill: "var(--accent)", strokeWidth: 0 }} activeDot={{ r: 5 }} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center rounded-2xl border border-dashed border-line text-xs text-subtle">
+                Year-end values appear here once you have holdings across years.
+              </div>
             )}
           </div>
-        )}
-      </div>
+        </div>
+      </section>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <KPICard label="Total Assets" value={`${cSym}${fmt2(totalAssets)}`} />
-        <KPICard label="Total P/L" value={`${cSym}${fmt2(totalReturn)}`} positive={totalReturn >= 0} negative={totalReturn < 0} />
-        <KPICard label="Total Dividends" value={`${cSym}${fmt2(totalDivs)}`} />
-        <KPICard
-          label="Today's P/L"
-          value={`${todayPL >= 0 ? "+" : ""}${cSym}${fmt2(Math.abs(todayPL))}`}
-          sub={loading ? "Loading..." : fmtPct(todayPLPct)}
-          positive={todayPL > 0}
-          negative={todayPL < 0}
-        />
-      </div>
+      {/* Allocation + movers */}
+      {allocRows.length > 0 && (
+        <div className="grid gap-4 sm:gap-6 lg:grid-cols-3 lg:items-start mb-6">
+          <section className="card p-5 sm:p-6 lg:col-span-2">
+            <div className="flex items-baseline justify-between mb-4">
+              <p className="card-title">Allocation</p>
+              <p className="text-xs text-subtle">{sortedByValue.length} holdings</p>
+            </div>
+            {marketFilter === "all" && usValue > 0 && twValue > 0 && (
+              <div className="mb-5">
+                <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">
+                  <div style={{ width: `${(usValue / allocTotal) * 100}%`, background: "var(--series-1)" }} />
+                  <div style={{ width: `${(twValue / allocTotal) * 100}%`, background: "var(--series-2)" }} />
+                </div>
+                <div className="mt-2 flex justify-between text-xs text-muted">
+                  <span><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />US {((usValue / allocTotal) * 100).toFixed(0)}%</span>
+                  <span><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />Taiwan {((twValue / allocTotal) * 100).toFixed(0)}%</span>
+                </div>
+              </div>
+            )}
+            <ul className="space-y-3">
+              {allocRows.map((r) => {
+                const w = allocTotal > 0 ? (r.value / allocTotal) * 100 : 0;
+                return (
+                  <li key={r.key} className="grid grid-cols-[5.5rem_1fr_auto] sm:grid-cols-[7rem_1fr_6.5rem_3rem] items-center gap-3 text-sm">
+                    <span className="min-w-0">
+                      <span className="block font-medium truncate">{r.label}</span>
+                    </span>
+                    <span className="h-2 rounded-full bg-surface-3 overflow-hidden">
+                      <span className={`block h-full rounded-full ${r.key === "__other" ? "bg-line-strong" : "bg-accent"}`} style={{ width: `${w}%` }} />
+                    </span>
+                    <span className="hidden sm:block text-right tabular-nums text-muted">{cSym}{compact(r.value)}</span>
+                    <span className="text-right tabular-nums font-medium">{w.toFixed(1)}%</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
 
-      {(pieData.length > 0 || assetsChartData.length > 0) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-          {assetsChartData.length > 0 && (
-            <div className="card p-4">
-              <p className="text-sm font-medium mb-3 text-muted">Total Assets Growth</p>
-              <ResponsiveContainer width="100%" height={280}>
-                <LineChart data={assetsChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                  <XAxis dataKey="year" tick={{ fill: "#71717a", fontSize: 12 }} />
-                  <YAxis tick={{ fill: "#71717a", fontSize: 12 }}
-                    tickFormatter={(v) => v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1_000).toFixed(0)}k`} />
-                  <Tooltip formatter={(v) => [`${cSym}${fmt2(Number(v))}`, "Total Assets"]} labelStyle={{ color: "#111" }} />
-                  <Line type="monotone" dataKey="value" stroke="#3b82f6" strokeWidth={2}
-                    dot={{ fill: "#3b82f6", r: 4 }} activeDot={{ r: 6 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-          {pieData.length > 0 && (
-            <div className="card p-4">
-              <p className="text-sm font-medium mb-3 text-muted">Asset Allocation</p>
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart margin={{ top: 20, right: 30, bottom: 20, left: 30 }}>
-                  <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({ name }) => name}>
-                    {pieData.map((_, i) => (
-                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value, name) => {
-                      const pct = pieTotalValue > 0 ? ((Number(value) / pieTotalValue) * 100).toFixed(1) : "0.0";
-                      return [`${pct}%`, name];
-                    }}
-                    labelStyle={{ color: "#111" }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+          <section className="card p-5 sm:p-6">
+            <p className="card-title mb-4">Today&apos;s movers</p>
+            {movers.length === 0 ? (
+              <p className="text-xs text-subtle">{loading ? "Loading prices…" : "No price changes yet."}</p>
+            ) : (
+              <div className="space-y-5">
+                {[{ title: "Up", list: gainers }, { title: "Down", list: losers }].map(({ title, list }) => (
+                  <div key={title}>
+                    <p className="text-xs text-subtle mb-2">{title}</p>
+                    {list.length === 0 ? <p className="text-xs text-subtle">—</p> : (
+                      <ul className="space-y-2">
+                        {list.map(({ p, pct }) => (
+                          <li key={p.symbol}>
+                            <button onClick={() => openChart(p)} className="w-full flex items-center justify-between rounded-xl px-3 py-2 hover:bg-surface-2 transition-colors">
+                              <span className="text-left min-w-0">
+                                <span className="block text-sm font-medium">{p.symbol}</span>
+                                <span className="block text-xs text-subtle truncate">{p.stockName}</span>
+                              </span>
+                              <span className={pct >= 0 ? "chip-pos" : "chip-neg"}>{fmtPct(pct)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
       {/* Add / Edit Transaction Form */}
-      <div className="card mb-4 overflow-hidden">
-        <button
-          onClick={() => { if (editingTxId) cancelEditTx(); setShowForm(!showForm); }}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
-        >
-          <span className="font-semibold text-sm">{editingTxId ? "Edit Transaction" : "Add Transaction"}</span>
-          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
-        </button>
-        {showForm && (
-          <div className="px-5 pb-5 border-t border-line pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {showForm && (
+        <div className="card mb-6 overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
+            <span className="flex items-center gap-2 font-semibold text-sm">
+              <Icon name="plus" className="w-4 h-4 text-accent" />{editingTxId ? "Edit transaction" : "Add transaction"}
+            </span>
+            <button onClick={() => { cancelEditTx(); setShowForm(false); }} className="icon-btn h-8 w-8" aria-label="Close">
+              <Icon name="x" className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="px-5 pb-5 pt-4">
+            <div className="segmented mb-4">
+              {TX_TYPES.map((t) => (
+                <button key={t} onClick={() => setForm((f) => ({ ...f, type: t }))} data-active={form.type === t}>{t}</button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label className="text-xs text-muted mb-1 block">Date</label>
-                <input type="date" value={form.date}
-                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                  className={INPUT} />
+                <label className="label">Date</label>
+                <input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className="input" />
               </div>
               <div>
-                <label className="text-xs text-muted mb-1 block">Ticker</label>
+                <label className="label">Ticker</label>
                 <input type="text" placeholder="AAPL / 2330" value={form.ticker}
-                  onChange={(e) => setForm((f) => ({ ...f, ticker: e.target.value }))}
-                  className={`${INPUT} uppercase`} />
+                  onChange={(e) => setForm((f) => ({ ...f, ticker: e.target.value }))} className="input uppercase" />
               </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Stock Name</label>
+              <div className="col-span-2 lg:col-span-1">
+                <label className="label">Stock name</label>
                 <input type="text" placeholder="Apple Inc." value={form.stockName}
-                  onChange={(e) => setForm((f) => ({ ...f, stockName: e.target.value }))}
-                  className={INPUT} />
+                  onChange={(e) => setForm((f) => ({ ...f, stockName: e.target.value }))} className="input" />
               </div>
               <div>
-                <label className="text-xs text-muted mb-1 block">Type</label>
-                <select value={form.type}
-                  onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as Transaction["type"] }))}
-                  className={INPUT}>
-                  {TX_TYPES.map((t) => <option key={t}>{t}</option>)}
-                </select>
+                <label className="label">{form.type === "Dividend" ? "Shares (0 ok)" : "Shares"}</label>
+                <input type="number" inputMode="decimal" placeholder="100" value={form.shares}
+                  onChange={(e) => setForm((f) => ({ ...f, shares: e.target.value }))} className="input" />
               </div>
               <div>
-                <label className="text-xs text-muted mb-1 block">
-                  {form.type === "Dividend" ? "Shares (0 ok)" : "Shares"}
-                </label>
-                <input type="number" placeholder="100" value={form.shares}
-                  onChange={(e) => setForm((f) => ({ ...f, shares: e.target.value }))}
-                  className={INPUT} />
+                <label className="label">{form.type === "Dividend" ? "Dividend amount" : "Price per share"}</label>
+                <input type="number" inputMode="decimal" placeholder="0.00" value={form.price}
+                  onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} className="input" />
               </div>
               <div>
-                <label className="text-xs text-muted mb-1 block">
-                  {form.type === "Dividend" ? "Dividend Amount" : "Price per Share"}
-                </label>
-                <input type="number" placeholder="0.00" value={form.price}
-                  onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Fee</label>
-                <input type="number" placeholder="0" value={form.fee}
-                  onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))}
-                  className={INPUT} />
+                <label className="label">Fee</label>
+                <input type="number" inputMode="decimal" placeholder="0" value={form.fee}
+                  onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))} className="input" />
               </div>
             </div>
-            <div className="flex gap-2 mt-3">
-              <button onClick={addTransaction}
-                className="btn-primary">
-                {editingTxId ? "Save Changes" : "Add"}
-              </button>
-              {editingTxId && (
-                <button onClick={cancelEditTx}
-                  className="bg-surface-2 hover:bg-surface-3 text-fg/90 px-4 py-2 rounded-lg text-sm">
-                  Cancel
-                </button>
-              )}
+            <p className="mt-3 text-xs text-subtle">Numeric tickers (e.g. 2330) are Taiwan stocks priced in NT$; everything else is USD.</p>
+            <div className="flex gap-2 mt-4">
+              <button onClick={addTransaction} className="btn-primary">{editingTxId ? "Save changes" : "Add"}</button>
+              <button onClick={() => { cancelEditTx(); setShowForm(false); }} className="btn-secondary">Cancel</button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Tabs */}
+      {/* Tabs + tools */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="segmented">
           {(["active", "closed", "transactions"] as const).map((tab) => (
             <button key={tab} onClick={() => setActiveTab(tab)} data-active={activeTab === tab}>
-              {tab === "active" ? "Active" : tab === "closed" ? "Closed" : "Transactions"}
+              {tab === "active" ? `Holdings${searchedActive.length ? ` · ${searchedActive.length}` : ""}` : tab === "closed" ? "Closed" : "Transactions"}
             </button>
           ))}
         </div>
@@ -832,304 +880,301 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
             </svg>
-            <input
-              type="text"
-              placeholder="Search…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="input !py-1.5 !pl-8 w-36 sm:focus:w-48 transition-all"
-            />
+            <input type="text" placeholder="Search…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+              className="input !py-1.5 !pl-8 w-36 sm:focus:w-48 transition-all" />
           </div>
-          <button onClick={generateReport}
-            className="btn-secondary btn-sm">
-            Report
+          <button onClick={generateReport} className="btn-secondary btn-sm" title="Copy a Markdown report">
+            <Icon name="sparkles" className="w-3.5 h-3.5" />Report
           </button>
-          <button onClick={exportCSV}
-            className="btn-secondary btn-sm">
-            Export
-          </button>
+          <button onClick={exportCSV} className="btn-secondary btn-sm"><Icon name="download" className="w-3.5 h-3.5" />Export</button>
           <label className="btn-secondary btn-sm cursor-pointer">
-            Import
+            <Icon name="upload" className="w-3.5 h-3.5" />Import
             <input type="file" accept=".csv" className="hidden" onChange={importCSV} />
           </label>
         </div>
       </div>
 
-      {/* Active Positions */}
+      {/* Holdings */}
       {activeTab === "active" && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[800px]">
-            <thead>
-              <tr className="border-b border-line text-muted text-xs">
-                <th className="text-left px-4 py-3">Symbol</th>
-                <th className="text-right px-4 py-3">Shares</th>
-                <th className="text-right px-4 py-3">Avg Cost</th>
-                <th className="text-right px-4 py-3">Price</th>
-                <th className="text-right px-4 py-3">Mkt Value</th>
-                <th className="text-right px-4 py-3">Cap Gain</th>
-                <th className="text-right px-4 py-3">Realized P/L</th>
-                <th className="text-right px-4 py-3">Return %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr><td colSpan={8} className="px-4 py-6 text-center text-subtle">Fetching live prices...</td></tr>
-              )}
-              {!loading && searchedActive.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No active positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}. Add transactions to get started.`}</td></tr>
-              )}
-              {!loading && searchedActive.map((p) => (
-                <tr key={p.symbol} onClick={() => openChart(p)} className="border-b border-line hover:bg-surface-2 cursor-pointer">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5">
-                      <p className="font-medium">{p.symbol}</p>
-                      <span className="text-subtle/60 text-xs">↗</span>
+        loading && searchedActive.length === 0 ? (
+          <div className="card px-4 py-10 text-center text-sm text-subtle">Fetching live prices…</div>
+        ) : searchedActive.length === 0 ? (
+          <div className="card px-4 py-10 text-center text-sm text-subtle">
+            {q ? `No results for "${searchQuery}".` : `No active positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}. Add a trade to get started.`}
+          </div>
+        ) : (
+          <>
+            {/* Phone: cards */}
+            <ul className="md:hidden space-y-2">
+              {[...searchedActive].sort((a, b) => b.marketValue - a.marketValue).map((p) => (
+                <li key={p.symbol}>
+                  <button onClick={() => openChart(p)} className="card w-full p-4 text-left active:bg-surface-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold">{p.symbol}</p>
+                        <p className="text-xs text-subtle truncate">{p.stockName}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold tabular-nums">{cSym}{fmt2(p.marketValue)}</p>
+                        <p className={`text-xs tabular-nums ${tone(p.capitalGain)}`}>{signed(p.capitalGain)} · {fmtPct(p.totalPct)}</p>
+                      </div>
                     </div>
-                    <p className="text-xs text-subtle">{p.stockName}</p>
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono">{p.shares.toFixed(p.shares % 1 === 0 ? 0 : 2)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.avgCost)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.currentPrice)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.marketValue)}</td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.capitalGain >= 0 ? "text-pos" : "text-neg"}`}>
-                    {cSym}{fmt2(p.capitalGain)}
-                  </td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.realizedPL === 0 ? "text-subtle" : p.realizedPL > 0 ? "text-pos" : "text-neg"}`}>
-                    {p.realizedPL === 0 ? "—" : `${cSym}${fmt2(p.realizedPL)}`}
-                  </td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-pos" : "text-neg"}`}>
-                    {fmtPct(p.totalPct)}
-                  </td>
-                </tr>
+                    <div className="mt-3 flex justify-between text-xs text-subtle tabular-nums">
+                      <span>{sharesFmt(p.shares)} sh · avg {cSym}{fmt2(p.avgCost)}</span>
+                      <span>
+                        {cSym}{fmt2(p.currentPrice)}
+                        {changePcts[p.symbol] != null && <span className={`ml-1.5 ${tone(changePcts[p.symbol])}`}>{fmtPct(changePcts[p.symbol])}</span>}
+                      </span>
+                    </div>
+                  </button>
+                </li>
               ))}
-              {!loading && searchedActive.length > 1 && (() => {
-                const totMktVal = searchedActive.reduce((s, p) => s + p.marketValue, 0);
-                const totCapGain = searchedActive.reduce((s, p) => s + p.capitalGain, 0);
-                const totRealized = searchedActive.reduce((s, p) => s + p.realizedPL, 0);
-                const totCost = searchedActive.reduce((s, p) => s + p.avgCost * p.shares, 0);
-                const blendedPct = totCost > 0 ? (totCapGain / totCost) * 100 : 0;
-                return (
-                  <tr className="border-t-2 border-line-strong bg-surface-2/50 font-semibold">
-                    <td className="px-4 py-3 text-muted">TOTAL</td>
-                    <td colSpan={3} />
-                    <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totMktVal)}</td>
-                    <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totCapGain)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${totRealized === 0 ? "text-subtle" : totRealized > 0 ? "text-pos" : "text-neg"}`}>
-                      {totRealized === 0 ? "—" : `${cSym}${fmt2(totRealized)}`}
-                    </td>
-                    <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-pos" : "text-neg"}`}>
-                      {fmtPct(blendedPct)}
-                    </td>
+            </ul>
+
+            {/* Desktop: table */}
+            <div className="hidden md:block card overflow-x-auto">
+              <table className="w-full text-sm min-w-[860px]">
+                <thead>
+                  <tr>
+                    <th className="text-left px-4 py-3">Symbol</th>
+                    <th className="text-right px-4 py-3">Shares</th>
+                    <th className="text-right px-4 py-3">Avg cost</th>
+                    <th className="text-right px-4 py-3">Price</th>
+                    <th className="text-right px-4 py-3">Today</th>
+                    <th className="text-right px-4 py-3">Market value</th>
+                    <th className="text-right px-4 py-3">Weight</th>
+                    <th className="text-right px-4 py-3">Unrealized</th>
+                    <th className="text-right px-4 py-3">Realized</th>
+                    <th className="text-right px-4 py-3">Return</th>
                   </tr>
-                );
-              })()}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody>
+                  {[...searchedActive].sort((a, b) => b.marketValue - a.marketValue).map((p) => (
+                    <tr key={p.symbol} onClick={() => openChart(p)} className="cursor-pointer">
+                      <td className="px-4 py-3">
+                        <p className="font-medium">{p.symbol}</p>
+                        <p className="text-xs text-subtle max-w-[160px] truncate">{p.stockName}</p>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">{sharesFmt(p.shares)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.avgCost)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.currentPrice)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(changePcts[p.symbol] ?? 0)}`}>
+                        {changePcts[p.symbol] != null ? fmtPct(changePcts[p.symbol]) : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-medium">{cSym}{fmt2(p.marketValue)}</td>
+                      <td className="px-4 py-3 text-right font-mono text-muted">{totalAssets > 0 ? `${((p.marketValue / totalAssets) * 100).toFixed(1)}%` : "—"}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(p.capitalGain)}`}>{signed(p.capitalGain)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(p.realizedPL)}`}>{p.realizedPL === 0 ? "—" : signed(p.realizedPL)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(p.totalPct)}`}>{fmtPct(p.totalPct)}</td>
+                    </tr>
+                  ))}
+                  {searchedActive.length > 1 && (() => {
+                    const totMktVal = searchedActive.reduce((s, p) => s + p.marketValue, 0);
+                    const totCapGain = searchedActive.reduce((s, p) => s + p.capitalGain, 0);
+                    const totRealized = searchedActive.reduce((s, p) => s + p.realizedPL, 0);
+                    const totCost = searchedActive.reduce((s, p) => s + p.avgCost * p.shares, 0);
+                    const blendedPct = totCost > 0 ? (totCapGain / totCost) * 100 : 0;
+                    return (
+                      <tr className="bg-surface-2/60 font-semibold">
+                        <td className="px-4 py-3 text-muted">Total</td>
+                        <td colSpan={4} />
+                        <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totMktVal)}</td>
+                        <td />
+                        <td className={`px-4 py-3 text-right font-mono ${tone(totCapGain)}`}>{signed(totCapGain)}</td>
+                        <td className={`px-4 py-3 text-right font-mono ${tone(totRealized)}`}>{totRealized === 0 ? "—" : signed(totRealized)}</td>
+                        <td className={`px-4 py-3 text-right font-mono ${tone(blendedPct)}`}>{fmtPct(blendedPct)}</td>
+                      </tr>
+                    );
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
       )}
 
       {/* Closed Positions */}
       {activeTab === "closed" && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[600px]">
-            <thead>
-              <tr className="border-b border-line text-muted text-xs">
-                <th className="text-left px-4 py-3">Symbol</th>
-                <th className="text-right px-4 py-3">Invested</th>
-                <th className="text-right px-4 py-3">Realized P/L</th>
-                <th className="text-right px-4 py-3">Dividends</th>
-                <th className="text-right px-4 py-3">Total Return</th>
-                <th className="text-right px-4 py-3">Return %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {searchedClosed.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No closed positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}.`}</td></tr>
-              ) : (<>
+        searchedClosed.length === 0 ? (
+          <div className="card px-4 py-10 text-center text-sm text-subtle">
+            {q ? `No results for "${searchQuery}".` : `No closed positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}.`}
+          </div>
+        ) : (
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm min-w-[600px]">
+              <thead>
+                <tr>
+                  <th className="text-left px-4 py-3">Symbol</th>
+                  <th className="text-right px-4 py-3">Invested</th>
+                  <th className="text-right px-4 py-3">Realized</th>
+                  <th className="text-right px-4 py-3">Dividends</th>
+                  <th className="text-right px-4 py-3">Total return</th>
+                  <th className="text-right px-4 py-3">Return</th>
+                </tr>
+              </thead>
+              <tbody>
                 {searchedClosed.map((p) => (
-                  <tr key={p.symbol} className="border-b border-line hover:bg-surface-2">
+                  <tr key={p.symbol}>
                     <td className="px-4 py-3">
                       <p className="font-medium">{p.symbol}</p>
-                      <p className="text-xs text-subtle">{p.stockName}</p>
+                      <p className="text-xs text-subtle max-w-[160px] truncate">{p.stockName}</p>
                     </td>
                     <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.totalInvested)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.realizedPL >= 0 ? "text-pos" : "text-neg"}`}>
-                      {cSym}{fmt2(p.realizedPL)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-pos">{cSym}{fmt2(p.totalDividends)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.totalReturn >= 0 ? "text-pos" : "text-neg"}`}>
-                      {cSym}{fmt2(p.totalReturn)}
-                    </td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-pos" : "text-neg"}`}>
-                      {fmtPct(p.totalPct)}
-                    </td>
+                    <td className={`px-4 py-3 text-right font-mono ${tone(p.realizedPL)}`}>{signed(p.realizedPL)}</td>
+                    <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.totalDividends)}</td>
+                    <td className={`px-4 py-3 text-right font-mono ${tone(p.totalReturn)}`}>{signed(p.totalReturn)}</td>
+                    <td className={`px-4 py-3 text-right font-mono ${tone(p.totalPct)}`}>{fmtPct(p.totalPct)}</td>
                   </tr>
                 ))}
                 {searchedClosed.length > 1 && (() => {
                   const totInvested = searchedClosed.reduce((s, p) => s + p.totalInvested, 0);
                   const totRealized = searchedClosed.reduce((s, p) => s + p.realizedPL, 0);
-                  const totDivs     = searchedClosed.reduce((s, p) => s + p.totalDividends, 0);
-                  const totReturn   = searchedClosed.reduce((s, p) => s + p.totalReturn, 0);
-                  const blendedPct  = totInvested > 0 ? (totRealized / totInvested) * 100 : 0;
+                  const totDivs = searchedClosed.reduce((s, p) => s + p.totalDividends, 0);
+                  const totReturn = searchedClosed.reduce((s, p) => s + p.totalReturn, 0);
+                  const blendedPct = totInvested > 0 ? (totRealized / totInvested) * 100 : 0;
                   return (
-                    <tr className="border-t-2 border-line-strong bg-surface-2/50 font-semibold">
-                      <td className="px-4 py-3 text-muted">TOTAL</td>
+                    <tr className="bg-surface-2/60 font-semibold">
+                      <td className="px-4 py-3 text-muted">Total</td>
                       <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totInvested)}</td>
-                      <td className={`px-4 py-3 text-right font-mono ${totRealized >= 0 ? "text-pos" : "text-neg"}`}>
-                        {cSym}{fmt2(totRealized)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-pos">{cSym}{fmt2(totDivs)}</td>
-                      <td className={`px-4 py-3 text-right font-mono ${totReturn >= 0 ? "text-pos" : "text-neg"}`}>
-                        {cSym}{fmt2(totReturn)}
-                      </td>
-                      <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-pos" : "text-neg"}`}>
-                        {fmtPct(blendedPct)}
-                      </td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(totRealized)}`}>{signed(totRealized)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totDivs)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(totReturn)}`}>{signed(totReturn)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${tone(blendedPct)}`}>{fmtPct(blendedPct)}</td>
                     </tr>
                   );
                 })()}
-              </>)}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+        )
       )}
 
       {/* Transactions */}
       {activeTab === "transactions" && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[700px]">
-            <thead>
-              <tr className="border-b border-line text-muted text-xs">
-                <th className="text-left px-4 py-3">Date</th>
-                <th className="text-left px-4 py-3">Ticker</th>
-                <th className="text-left px-4 py-3">Type</th>
-                <th className="text-right px-4 py-3">Shares</th>
-                <th className="text-right px-4 py-3">Price</th>
-                <th className="text-right px-4 py-3">Fee</th>
-                <th className="px-4 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {searchedTransactions.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No transactions${marketFilter !== "all" ? ` in ${marketFilter}` : ""} yet.`}</td></tr>
-              ) : [...searchedTransactions].reverse().map((tx) => (
-                <tr key={tx.id} className="border-b border-line hover:bg-surface-2">
-                  <td className="px-4 py-3 text-muted">{tx.date}</td>
-                  <td className="px-4 py-3 font-medium">{normalizeTicker(tx.ticker)}</td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                      tx.type === "Buy" ? "bg-pos-soft text-pos" :
-                      tx.type === "Sell" ? "bg-neg-soft text-neg" :
-                      tx.type === "Dividend" ? "bg-warn-soft text-warn" :
-"bg-surface-3 text-muted"
+        searchedTransactions.length === 0 ? (
+          <div className="card px-4 py-10 text-center text-sm text-subtle">
+            {q ? `No results for "${searchQuery}".` : `No transactions${marketFilter !== "all" ? ` in ${marketFilter}` : ""} yet.`}
+          </div>
+        ) : (
+          <div className="card overflow-hidden">
+            <ul className="divide-y divide-line">
+              {[...searchedTransactions].reverse().map((tx) => {
+                const sym = normalizeTicker(tx.ticker);
+                const native = detectCurrency(sym) === "TWD" ? "NT$" : "$";
+                const amount = tx.type === "Dividend" ? tx.price : tx.shares * tx.price;
+                return (
+                  <li key={tx.id} className={`group flex items-center gap-3 px-4 sm:px-5 py-3 ${editingTxId === tx.id ? "bg-accent-soft" : "hover:bg-surface-2/60"}`}>
+                    <span className={`w-[4.5rem] shrink-0 text-center ${
+                      tx.type === "Buy" ? "chip-pos" : tx.type === "Sell" ? "chip-neg" : tx.type === "Dividend" ? "chip-accent" : "chip"
                     }`}>{tx.type}</span>
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono">{tx.shares}</td>
-                  <td className="px-4 py-3 text-right font-mono">{tx.price}</td>
-                  <td className="px-4 py-3 text-right font-mono">{tx.fee}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => { startEditTx(tx); setActiveTab("transactions"); }}
-                        className="text-subtle hover:text-accent text-xs">✎</button>
-                      <button onClick={() => removeTransaction(tx.id)}
-                        className="text-subtle hover:text-neg text-xs">✕</button>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{sym}{tx.stockName && <span className="ml-2 font-normal text-subtle">{tx.stockName}</span>}</p>
+                      <p className="text-xs text-subtle tabular-nums">
+                        {tx.date}
+                        {tx.type !== "Dividend" && <> · {tx.shares} @ {native}{fmt2(tx.price)}</>}
+                        {tx.fee ? <> · fee {native}{fmt2(tx.fee)}</> : null}
+                      </p>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <span className="hidden sm:block text-sm font-mono tabular-nums">{tx.type === "Split" ? `${tx.shares} sh` : `${native}${fmt2(amount)}`}</span>
+                    <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button onClick={() => { startEditTx(tx); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="icon-btn h-8 w-8" aria-label="Edit">✎</button>
+                      <button onClick={() => removeTransaction(tx.id)} className="icon-btn h-8 w-8 hover:text-neg" aria-label="Delete">
+                        <Icon name="x" className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )
       )}
     </div>
     <ToastContainer toasts={toasts} dismiss={dismiss} />
 
-    {/* Price chart modal */}
-    {chartPos && (
-      <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm"
-        onClick={() => setChartPos(null)}
-      >
-        <div
-          className="bg-surface border border-line rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl p-5 shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-start justify-between mb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold">{chartPos.symbol}</h2>
-                <span className={`text-sm font-medium ${(changes[chartPos.symbol] ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
-                  {fmtPct(changes[chartPos.symbol] ?? 0)} today
-                </span>
+    {/* Price chart sheet */}
+    {chartPos && (() => {
+      const pct = changePcts[chartPos.symbol];
+      const pts = chartPoints;
+      const first = pts[0]?.close;
+      const last = pts[pts.length - 1]?.close;
+      const sixMo = first && last ? ((last - first) / first) * 100 : null;
+      const lineColor = sixMo == null || sixMo >= 0 ? "var(--pos)" : "var(--neg)";
+      const nativeSym = chartPos.currency === "TWD" ? "NT$" : "$";
+      // Chart prices come from Yahoo in the stock's own currency; convert the avg-cost line to match.
+      const toNative = chartPos.currency === "TWD" && displayCurrency === "USD" ? fxRate
+        : chartPos.currency === "USD" && displayCurrency === "TWD" ? 1 / fxRate : 1;
+      const avgNative = chartPos.avgCost * toNative;
+      return (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm" onClick={() => setChartPos(null)}>
+          <div className="bg-surface border border-line rounded-t-3xl sm:rounded-3xl w-full sm:max-w-xl p-5 sm:p-6 pb-safe shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong sm:hidden" />
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl font-semibold">{chartPos.symbol}</h2>
+                  {pct != null && <span className={pct >= 0 ? "chip-pos" : "chip-neg"}>{fmtPct(pct)} today</span>}
+                </div>
+                {chartPos.stockName && <p className="text-xs text-subtle mt-0.5">{chartPos.stockName}</p>}
+                <p className="text-3xl font-semibold tracking-tight tabular-nums mt-2">{nativeSym}{fmt2(chartPos.currentPrice * toNative)}</p>
               </div>
-              {chartPos.stockName && <p className="text-xs text-subtle mt-0.5">{chartPos.stockName}</p>}
-              <p className="text-2xl font-semibold mt-1">
-                {chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(chartPos.currentPrice)}
-              </p>
+              <button onClick={() => setChartPos(null)} className="icon-btn" aria-label="Close"><Icon name="x" className="w-4 h-4" /></button>
             </div>
-            <button onClick={() => setChartPos(null)} className="text-subtle hover:text-fg p-1 text-lg leading-none">✕</button>
-          </div>
 
-          {chartLoading ? (
-            <div className="h-48 flex items-center justify-center text-subtle text-sm">Loading chart...</div>
-          ) : chartPoints.length === 0 ? (
-            <div className="h-48 flex items-center justify-center text-subtle text-sm">No chart data available</div>
-          ) : (() => {
-            const cur = chartPos.currency === "TWD" ? "NT$" : "$";
-            const allValues = chartPoints.map((p) => p.close).concat(chartPos.avgCost);
-            const minVal = Math.min(...allValues) * 0.98;
-            const maxVal = Math.max(...allValues) * 1.02;
-            return (
-              <>
-                <p className="text-xs text-subtle mb-2">6-month price chart</p>
-                <ResponsiveContainer width="100%" height={200}>
-                  <LineChart data={chartPoints}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                    <XAxis dataKey="date" tick={{ fill: "#71717a", fontSize: 10 }} tickFormatter={(d) => d.slice(5)} interval="preserveStartEnd" />
-                    <YAxis
-                      tick={{ fill: "#71717a", fontSize: 10 }}
-                      tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : Number(v).toFixed(0)}
-                      domain={[minVal, maxVal]}
-                      width={48}
-                    />
-                    <Tooltip
-                      formatter={(v) => [`${cur}${fmt2(Number(v))}`, "Close"]}
-                      labelStyle={{ color: "#111" }}
-                      contentStyle={{ fontSize: 12 }}
-                    />
-                    <ReferenceLine
-                      y={chartPos.avgCost}
-                      stroke="#f59e0b"
-                      strokeDasharray="4 3"
-                      strokeWidth={1.5}
-                      label={{ value: `Avg ${cur}${fmt2(chartPos.avgCost)}`, position: "insideTopRight", fontSize: 10, fill: "#f59e0b" }}
-                    />
-                    <Line type="monotone" dataKey="close" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: "#10b981" }} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </>
-            );
-          })()}
+            {chartLoading ? (
+              <div className="h-48 flex items-center justify-center text-subtle text-sm">Loading chart…</div>
+            ) : pts.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-subtle text-sm">No chart data available</div>
+            ) : (() => {
+              const allValues = pts.map((p) => p.close).concat(avgNative);
+              const minVal = Math.min(...allValues) * 0.98;
+              const maxVal = Math.max(...allValues) * 1.02;
+              return (
+                <>
+                  <p className="text-xs text-subtle mb-2">
+                    6 months{sixMo != null && <> · <span className={tone(sixMo)}>{fmtPct(sixMo)}</span></>}
+                  </p>
+                  <div className="h-52 -ml-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                        <defs>
+                          <linearGradient id="pxFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={lineColor} stopOpacity={0.25} />
+                            <stop offset="100%" stopColor={lineColor} stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                        <XAxis dataKey="date" tickLine={false} axisLine={false} tickFormatter={(d) => d.slice(5)} minTickGap={32} />
+                        <YAxis tickLine={false} axisLine={false} domain={[minVal, maxVal]} width={48}
+                          tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Number(v).toFixed(0))} />
+                        <Tooltip formatter={(v) => [`${nativeSym}${fmt2(Number(v))}`, "Close"]} />
+                        <ReferenceLine y={avgNative} stroke="var(--warn)" strokeDasharray="4 3" strokeWidth={1.5}
+                          label={{ value: `Your avg ${nativeSym}${fmt2(avgNative)}`, position: "insideTopRight", fontSize: 11, fill: "var(--warn)" }} />
+                        <Area type="monotone" dataKey="close" stroke={lineColor} strokeWidth={2} fill="url(#pxFill)" dot={false} activeDot={{ r: 4 }} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </>
+              );
+            })()}
 
-          <div className="mt-4 grid grid-cols-3 gap-3 pt-3 border-t border-line">
-            <div className="text-center">
-              <p className="text-xs text-subtle">Avg Cost</p>
-              <p className="text-sm font-semibold mt-0.5">{chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(chartPos.avgCost)}</p>
-            </div>
-            <div className="text-center">
-              <p className="text-xs text-subtle">Shares</p>
-              <p className="text-sm font-semibold mt-0.5">{chartPos.shares.toFixed(chartPos.shares % 1 === 0 ? 0 : 2)}</p>
-            </div>
-            <div className="text-center">
-              <p className="text-xs text-subtle">Cap Gain</p>
-              <p className={`text-sm font-semibold mt-0.5 ${chartPos.capitalGain >= 0 ? "text-pos" : "text-neg"}`}>
-                {chartPos.capitalGain >= 0 ? "+" : ""}{chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(Math.abs(chartPos.capitalGain))}
-              </p>
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-line">
+              {[
+                ["Shares", sharesFmt(chartPos.shares), ""],
+                ["Avg cost", `${cSym}${fmt2(chartPos.avgCost)}`, ""],
+                ["Market value", `${cSym}${fmt2(chartPos.marketValue)}`, ""],
+                ["Unrealized", signed(chartPos.capitalGain), tone(chartPos.capitalGain)],
+              ].map(([l, v, c]) => (
+                <div key={l}>
+                  <p className="text-xs text-subtle">{l}</p>
+                  <p className={`text-sm font-semibold mt-0.5 tabular-nums ${c}`}>{v}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      </div>
-    )}
+      );
+    })()}
     </>
   );
 }
