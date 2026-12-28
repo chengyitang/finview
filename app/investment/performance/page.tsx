@@ -182,7 +182,12 @@ export default function PerformancePage() {
   const clipped = target != null && startIdx === activeStart && grid[activeStart] > target;
 
   const total = active.length && startIdx < grid.length - 1 ? evaluate(active, grid, startIdx, bench) : null;
-  const rows = active.map((s) => ({ key: s.key, r: evaluate([s], grid, startIdx, bench) }));
+  // Each account is measured from the later of the window start and its own first activity,
+  // so an account opened recently isn't annualized over years it didn't exist.
+  const rows = active.map((s) => ({
+    key: s.key,
+    r: evaluate([s], grid, Math.min(grid.length - 2, Math.max(startIdx, firstActiveIndex([s], grid))), bench),
+  }));
 
   const mask = (s: string) => (hideValues ? "••••" : s);
   const diff = total ? total.endValue - total.shadowEnd : 0;
