@@ -20,16 +20,9 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    label: "Retirement",
-    items: [
-      { label: "401(k)", href: "/retirement/401k", icon: "piggy", desc: "Contributions, match, balance" },
-      { label: "HSA", href: "/retirement/hsa", icon: "heart", desc: "Health savings account" },
-      { label: "IRA / Roth", href: "/retirement/ira", icon: "shield", desc: "IRA and Roth IRA" },
-    ],
-  },
-  {
     label: "Investing",
     items: [
+      { label: "Retirement", href: "/retirement", icon: "piggy", desc: "401(k), HSA and IRA" },
       { label: "Portfolio", href: "/investment/portfolio", icon: "chart", desc: "US & Taiwan stocks" },
       { label: "Crypto", href: "/investment/crypto", icon: "bitcoin", desc: "OKX balances and P&L" },
       { label: "RSU", href: "/investment/rsu", icon: "gift", desc: "Vesting across grants" },

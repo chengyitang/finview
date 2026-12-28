@@ -2,28 +2,67 @@
 
 import { useState, useEffect } from "react";
 import { TaxEntry } from "@/types";
-import { loadTax, saveTax } from "@/lib/storage";
+import { loadTax, saveTax, loadIncome } from "@/lib/storage";
+import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
 
 const CURRENT_YEAR = new Date().getFullYear();
+const fmt = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
-const INPUT = "input";
+const EMPTY_FORM = { year: CURRENT_YEAR, federalOwed: "", stateOwed: "", federalPaid: "", statePaid: "", notes: "" };
+
+/** Positive = still owed, negative = refund. */
+const balanceOf = (e: TaxEntry) => e.federalOwed + e.stateOwed - (e.federalPaid + e.statePaid);
+
+function OwedPaidBar({ label, owed, paid, hide }: { label: string; owed: number; paid: number; hide: boolean }) {
+  const max = Math.max(owed, paid, 1);
+  const diff = owed - paid;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-xs mb-1.5">
+        <span className="font-medium text-muted">{label}</span>
+        <span className={diff > 0 ? "text-neg" : diff < 0 ? "text-pos" : "text-subtle"}>
+          {diff === 0 ? "Even" : `${diff > 0 ? "Owe" : "Refund"} ${hide ? "••••" : fmt(Math.abs(diff))}`}
+        </span>
+      </div>
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <div className="flex-1 h-2 rounded-full bg-surface-3 overflow-hidden">
+            <div className="h-full rounded-full bg-[var(--series-2)]" style={{ width: `${(owed / max) * 100}%` }} />
+          </div>
+          <span className="w-24 text-right text-xs tabular-nums text-muted">Owed {hide ? "••••" : fmt(owed)}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex-1 h-2 rounded-full bg-surface-3 overflow-hidden">
+            <div className="h-full rounded-full bg-[var(--series-1)]" style={{ width: `${(paid / max) * 100}%` }} />
+          </div>
+          <span className="w-24 text-right text-xs tabular-nums text-muted">Paid {hide ? "••••" : fmt(paid)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function TaxPage() {
+  const { hideValues } = useLayout();
+  const m = (s: string) => (hideValues ? "••••" : s);
   const [entries, setEntries] = useState<TaxEntry[]>([]);
+  const [incomeByYear, setIncomeByYear] = useState<Record<number, number>>({});
+  const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    year: CURRENT_YEAR,
-    federalOwed: "",
-    stateOwed: "",
-    federalPaid: "",
-    statePaid: "",
-    notes: "",
-  });
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ ...EMPTY_FORM });
 
   useEffect(() => {
-    setEntries(loadTax());
+    queueMicrotask(() => {
+      setEntries(loadTax());
+      const byYear: Record<number, number> = {};
+      for (const e of loadIncome()) byYear[e.year] = (byYear[e.year] ?? 0) + e.amountUSD;
+      setIncomeByYear(byYear);
+      setLoaded(true);
+    });
   }, []);
 
   function upsert() {
@@ -39,6 +78,9 @@ export default function TaxPage() {
     const updated = [...entries.filter((e) => e.year !== form.year), entry].sort((a, b) => b.year - a.year);
     setEntries(updated);
     saveTax(updated);
+    setForm({ ...EMPTY_FORM });
+    setEditing(false);
+    setShowForm(false);
   }
 
   function remove(year: number) {
@@ -47,7 +89,7 @@ export default function TaxPage() {
     saveTax(updated);
   }
 
-  function loadEntry(e: TaxEntry) {
+  function startEdit(e: TaxEntry) {
     setForm({
       year: e.year,
       federalOwed: e.federalOwed.toString(),
@@ -56,124 +98,171 @@ export default function TaxPage() {
       statePaid: e.statePaid.toString(),
       notes: e.notes,
     });
+    setEditing(true);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const fmt = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-  const current = entries.find((e) => e.year === CURRENT_YEAR);
-  const totalOwed = (current?.federalOwed ?? 0) + (current?.stateOwed ?? 0);
-  const totalPaid = (current?.federalPaid ?? 0) + (current?.statePaid ?? 0);
-  const balance = totalOwed - totalPaid;
+  function startNew(year = CURRENT_YEAR) {
+    setForm({ ...EMPTY_FORM, year });
+    setEditing(false);
+    setShowForm(true);
+  }
+
+  // Headline = the most recent year on record.
+  const latest = entries[0];
+  const latestOwed = latest ? latest.federalOwed + latest.stateOwed : 0;
+  const latestPaid = latest ? latest.federalPaid + latest.statePaid : 0;
+  const latestBal = latest ? balanceOf(latest) : 0;
+  const latestIncome = latest ? incomeByYear[latest.year] ?? 0 : 0;
+  const latestRate = latestIncome > 0 ? latestOwed / latestIncome : null;
+  const incomeYears = Object.keys(incomeByYear).map(Number);
+  const suggestYear = incomeYears.length ? Math.max(...incomeYears.filter((y) => y <= CURRENT_YEAR)) : CURRENT_YEAR;
+
+  const field = (key: keyof typeof EMPTY_FORM, label: string, hint?: string) => (
+    <div>
+      <label className="label">{label}</label>
+      <input type="number" inputMode="decimal" placeholder="0" value={form[key] as string}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className="input" />
+      {hint && <p className="mt-1 text-[11px] text-subtle">{hint}</p>}
+    </div>
+  );
+
+  const formCard = (
+    <div className="card mb-6 overflow-hidden">
+      <button onClick={() => (showForm ? (setShowForm(false), setEditing(false), setForm({ ...EMPTY_FORM })) : startNew())}
+        className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface-2 transition-colors">
+        <span className="flex items-center gap-2 font-semibold text-sm">
+          <Icon name="plus" className="w-4 h-4 text-accent" />{editing ? `Edit ${form.year}` : "Add a tax year"}
+        </span>
+        <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
+      </button>
+      {showForm && (
+        <div className="px-5 pb-5 border-t border-line pt-4">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 md:grid-cols-3">
+            <div>
+              <label className="label">Tax year</label>
+              <input type="number" value={form.year} onChange={(e) => setForm((f) => ({ ...f, year: +e.target.value }))} className="input" />
+            </div>
+            <div className="hidden md:block" />
+            <div className="hidden md:block" />
+            {field("federalOwed", "Federal tax owed", "Total tax on your 1040")}
+            {field("federalPaid", "Federal withheld", "W-2 box 2 + estimated payments")}
+            <div className="hidden md:block" />
+            {field("stateOwed", "State tax owed", "Total tax on your state return")}
+            {field("statePaid", "State withheld", "W-2 box 17 + estimated payments")}
+            <div className="col-span-2 md:col-span-1">
+              <label className="label">Notes</label>
+              <input type="text" placeholder="Optional" value={form.notes}
+                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} className="input" />
+            </div>
+          </div>
+          <div className="flex gap-2 mt-5">
+            <button onClick={upsert} className="btn-primary">{editing ? "Save changes" : "Save year"}</button>
+            <button onClick={() => { setShowForm(false); setEditing(false); setForm({ ...EMPTY_FORM }); }} className="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="page max-w-5xl">
-      <h1 className="page-title">Tax</h1>
-      <p className="page-sub mb-6 sm:mb-8">Track federal and state taxes owed and withheld by year.</p>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8">
-        <KPICard label={`${CURRENT_YEAR} Total Owed`} value={fmt(totalOwed)} />
-        <KPICard label={`${CURRENT_YEAR} Total Paid`} value={fmt(totalPaid)} />
-        <KPICard
-          label="Balance Due"
-          value={fmt(Math.abs(balance))}
-          positive={balance <= 0}
-          negative={balance > 0}
-          sub={balance <= 0 ? "Refund expected" : "Still owed"}
-        />
+      <div className="mb-6 sm:mb-8">
+        <h1 className="page-title">Tax</h1>
+        <p className="page-sub">Federal and state tax owed vs. withheld, year by year.</p>
       </div>
 
-      <div className="card mb-6 overflow-hidden">
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
-        >
-          <span className="font-semibold text-sm">Add / Update Year</span>
-          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
-        </button>
-        {showForm && (
-          <div className="px-5 pb-5 border-t border-line pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs text-muted mb-1 block">Year</label>
-                <input type="number" value={form.year}
-                  onChange={(e) => setForm((f) => ({ ...f, year: +e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Federal Owed</label>
-                <input type="number" placeholder="0" value={form.federalOwed}
-                  onChange={(e) => setForm((f) => ({ ...f, federalOwed: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">State Owed</label>
-                <input type="number" placeholder="0" value={form.stateOwed}
-                  onChange={(e) => setForm((f) => ({ ...f, stateOwed: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Federal Paid (Withheld)</label>
-                <input type="number" placeholder="0" value={form.federalPaid}
-                  onChange={(e) => setForm((f) => ({ ...f, federalPaid: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">State Paid (Withheld)</label>
-                <input type="number" placeholder="0" value={form.statePaid}
-                  onChange={(e) => setForm((f) => ({ ...f, statePaid: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Notes</label>
-                <input type="text" placeholder="Optional" value={form.notes}
-                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                  className={INPUT} />
-              </div>
+      {loaded && entries.length === 0 ? (
+        <>
+          <section className="card relative overflow-hidden p-6 sm:p-8 mb-6">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_80%_at_100%_0%,var(--accent-soft),transparent)]" />
+            <div className="relative max-w-xl">
+              <span className="grid h-11 w-11 place-items-center rounded-2xl bg-accent-soft text-accent mb-4">
+                <Icon name="tax" className="w-5 h-5" />
+              </span>
+              <h2 className="text-lg font-semibold tracking-tight">Track your first tax year</h2>
+              <p className="mt-1.5 text-sm text-muted">
+                Four numbers per year are enough to see whether you&apos;re heading for a refund or a bill —
+                and your effective tax rate, using the income you&apos;ve already logged.
+              </p>
+              <ol className="mt-5 space-y-3 text-sm">
+                {[
+                  ["Total tax owed", "from your federal 1040 and your state return (or an estimate for this year)"],
+                  ["Tax withheld", "W-2 boxes 2 and 17, plus any estimated payments"],
+                  ["Save", "the refund or amount due and your effective rate appear here"],
+                ].map(([t, d], i) => (
+                  <li key={t} className="flex gap-3">
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-3 text-xs font-semibold">{i + 1}</span>
+                    <span><span className="font-medium">{t}</span> <span className="text-muted">— {d}</span></span>
+                  </li>
+                ))}
+              </ol>
+              <button onClick={() => startNew(suggestYear)} className="btn-primary mt-6">
+                <Icon name="plus" className="w-4 h-4" />Add {suggestYear}
+              </button>
+              {incomeByYear[suggestYear] ? (
+                <p className="mt-3 text-xs text-subtle">You logged {m(fmt(incomeByYear[suggestYear]))} of income in {suggestYear}.</p>
+              ) : null}
             </div>
-            <button onClick={upsert}
-              className="mt-3 btn-primary">
-              Save
-            </button>
-          </div>
-        )}
-      </div>
+          </section>
+          {showForm && formCard}
+        </>
+      ) : (
+        <>
+          {latest && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+              <KPICard label={`${latest.year} tax owed`} value={fmt(latestOwed)} icon="tax" sub="Federal + state" />
+              <KPICard label={`${latest.year} withheld`} value={fmt(latestPaid)} sub="Federal + state" />
+              <KPICard label={latestBal > 0 ? "Amount due" : "Refund"} value={fmt(Math.abs(latestBal))}
+                positive={latestBal <= 0} negative={latestBal > 0}
+                sub={latestBal > 0 ? "Still owed for " + latest.year : "Expected back for " + latest.year} />
+              <KPICard label="Effective rate" value={latestRate != null ? pct(latestRate) : "—"}
+                sub={latestRate != null ? `of ${m(fmt(latestIncome))} income logged` : "Log income for this year to see it"} />
+            </div>
+          )}
 
-      <div className="card overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-line text-muted">
-              <th className="text-left px-4 py-3">Year</th>
-              <th className="text-right px-4 py-3">Fed Owed</th>
-              <th className="text-right px-4 py-3">State Owed</th>
-              <th className="text-right px-4 py-3">Fed Paid</th>
-              <th className="text-right px-4 py-3">State Paid</th>
-              <th className="text-right px-4 py-3">Balance</th>
-              <th className="px-4 py-3"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-subtle">No tax records yet.</td></tr>
-            ) : entries.map((e) => {
-              const bal = (e.federalOwed + e.stateOwed) - (e.federalPaid + e.statePaid);
+          {formCard}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {entries.map((e) => {
+              const bal = balanceOf(e);
+              const owed = e.federalOwed + e.stateOwed;
+              const income = incomeByYear[e.year] ?? 0;
+              const rate = income > 0 ? owed / income : null;
               return (
-                <tr key={e.year} className="border-b border-line hover:bg-surface-2 cursor-pointer" onClick={() => loadEntry(e)}>
-                  <td className="px-4 py-3 font-medium">{e.year}</td>
-                  <td className="px-4 py-3 text-right font-mono">{fmt(e.federalOwed)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{fmt(e.stateOwed)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{fmt(e.federalPaid)}</td>
-                  <td className="px-4 py-3 text-right font-mono">{fmt(e.statePaid)}</td>
-                  <td className={`px-4 py-3 text-right font-mono ${bal > 0 ? "text-neg" : "text-pos"}`}>
-                    {bal > 0 ? `+${fmt(bal)}` : fmt(Math.abs(bal))}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={(ev) => { ev.stopPropagation(); remove(e.year); }} className="text-subtle hover:text-neg text-xs">✕</button>
-                  </td>
-                </tr>
+                <section key={e.year} className="card p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-lg font-semibold tracking-tight">{e.year}</p>
+                      <p className="text-xs text-subtle mt-0.5">
+                        {rate != null ? <>Effective rate <span className="text-fg font-medium">{pct(rate)}</span></> : "No income logged"}
+                        {e.notes && <> · {e.notes}</>}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className={bal > 0 ? "chip-neg" : "chip-pos"}>
+                        {bal > 0 ? "Owe" : "Refund"} {m(fmt(Math.abs(bal)))}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-5 space-y-4">
+                    <OwedPaidBar label="Federal" owed={e.federalOwed} paid={e.federalPaid} hide={hideValues} />
+                    <OwedPaidBar label="State" owed={e.stateOwed} paid={e.statePaid} hide={hideValues} />
+                  </div>
+                  <div className="mt-5 flex gap-2 border-t border-line pt-3">
+                    <button onClick={() => startEdit(e)} className="btn-ghost btn-sm">Edit</button>
+                    <button onClick={() => remove(e.year)} className="btn-ghost btn-sm hover:text-neg">Delete</button>
+                  </div>
+                </section>
               );
             })}
-          </tbody>
-        </table>
-      </div>
+          </div>
+          <p className="mt-4 text-xs text-subtle">
+            Effective rate = total tax owed (federal + state) ÷ all income logged on the Income page for that year.
+          </p>
+        </>
+      )}
     </div>
   );
 }

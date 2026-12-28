@@ -204,7 +204,7 @@ export default function HomePage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6">
         <Tile href="/investment/portfolio" icon="chart" label="Stocks" value={nw ? m(compact(nw.portfolioUSD)) : "—"}
           sub={nw?.portfolioYear ? "Brokerage portfolio" : "Add your first trade"} />
-        <Tile href="/retirement/401k" icon="piggy" label="Retirement" value={nw ? m(compact(nw.retirementTotal)) : "—"}
+        <Tile href="/retirement" icon="piggy" label="Retirement" value={nw ? m(compact(nw.retirementTotal)) : "—"}
           sub={retContribYTD > 0 ? `${m(compact(retContribYTD))} contributed in ${year}` : "401(k) · HSA · IRA"} />
         <Tile href="/investment/crypto" icon="bitcoin" label="Crypto" value={nw ? m(compact(nw.cryptoUSD)) : "—"}
           sub={nw?.cryptoSnap ? `OKX · ${nw.cryptoSnap.updatedAt}` : "Connect OKX"} />

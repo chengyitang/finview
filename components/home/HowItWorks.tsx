@@ -60,9 +60,10 @@ export const HOW_IT_WORKS = [
   {
     title: "Retirement Accounts",
     items: [
-      { label: "Entries", detail: "Each record stores contributions, employer match (401k only), and end-of-period balance. Entries can be monthly or annual." },
-      { label: "Contribution limit", detail: "2025 limits displayed as reference: 401(k) $23,500 · HSA $4,300 · IRA $7,000. Not enforced — it's a reminder only." },
-      { label: "KPIs", detail: "Current Balance = most recent entry's balance. This Year Contributions = sum of all entries for the current year. This Month = the entry matching the current month, if any." },
+      { label: "Entries", detail: "Each record stores contributions, employer match (401k only), end-of-period balance and, for HSA, the invested part. Entries can be monthly or annual." },
+      { label: "Contribution limit", detail: "IRS employee limits for the current year, without age-50 catch-up (2026: 401(k) $24,500 · HSA $4,400 self / $8,750 family · IRA $7,500). The progress bar compares your contributions this year with the limit, and 'per month to max out' spreads what's left over the remaining months. A reminder only — not enforced." },
+      { label: "Market growth", detail: "Latest balance − first entry's balance − every contribution and match added after the first entry. The chart's dashed line is the money put in (opening balance + contributions + match); the gap above it is growth." },
+      { label: "Overview", detail: "Stacks the three accounts' balances. A month without an entry carries that account's last balance forward." },
     ],
   },
   {
