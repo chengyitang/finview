@@ -8,6 +8,7 @@ import KPICard from "@/components/ui/KPICard";
 import { useLayout } from "@/components/layout/LayoutContext";
 import {
   loadTransactions, loadRetirement, loadCryptoTransactions, loadGrants, loadCustomCompanies,
+  loadCryptoSnapshot,
 } from "@/lib/storage";
 import { BUILTIN_COMPANIES } from "@/lib/companies";
 import { normalizeTicker } from "@/lib/portfolio";
@@ -130,6 +131,18 @@ export default function PerformancePage() {
     if (byType(k).length) available[k] = retirementSleeve(k, byType(k), grid, warnings);
   }
   if (data.crypto.length) available.crypto = cryptoSleeve(data.crypto, grid, prices, warnings);
+  const okxSnap = loadCryptoSnapshot();
+  if (available.crypto && okxSnap && okxSnap.valueUSD > 0) {
+    const fromTrades = available.crypto.values[grid.length - 1];
+    const gap = okxSnap.valueUSD - fromTrades;
+    if (Math.abs(gap) > Math.max(50, 0.05 * okxSnap.valueUSD)) {
+      warnings.push(
+        `Crypto: your imported trades explain ${usd(fromTrades)} of your ${usd(okxSnap.valueUSD)} OKX balance ` +
+        `(as of ${okxSnap.updatedAt}). The other ${usd(gap)} came from deposits, converts, card buys or ` +
+        `stablecoins that aren't in your trade history, so crypto figures here cover only the traded part.`
+      );
+    }
+  }
   if (data.grants.length) available.rsu = rsuSleeve(data.grants, data.companies, grid, prices, warnings);
 
   const bench = prices[BENCH_TICKER];

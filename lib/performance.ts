@@ -221,18 +221,25 @@ export function retirementSleeve(
   const monthlyYears = new Set(usable.filter((e) => e.month).map((e) => e.year));
   const perMonthFlow = new Map<number, number>(); // grid index → flow
   const valuations = new Map<number, number>();   // grid index → balance
+  const blanks: string[] = [];
   for (const e of usable) {
     if (e.month) {
       const i = gridIndexOfMonth(grid, e.year, e.month);
       perMonthFlow.set(i, (perMonthFlow.get(i) ?? 0) + inflow(e));
-      valuations.set(i, bal(e));
+      if (bal(e) > 0) valuations.set(i, bal(e));
+      else blanks.push(`${e.year}-${String(e.month).padStart(2, "0")}`);
     } else if (!monthlyYears.has(e.year)) {
       for (let m = 1; m <= 12; m++) {
         const i = gridIndexOfMonth(grid, e.year, m);
         perMonthFlow.set(i, (perMonthFlow.get(i) ?? 0) + inflow(e) / 12);
       }
-      valuations.set(gridIndexOfMonth(grid, e.year, 12), bal(e));
+      if (bal(e) > 0) valuations.set(gridIndexOfMonth(grid, e.year, 12), bal(e));
+      else blanks.push(String(e.year));
     }
+  }
+
+  if (blanks.length) {
+    warnings.push(`${label}: balance is $0 for ${blanks.sort().join(", ")} — treated as missing (contributions still counted).`);
   }
 
   const values = grid.map(() => 0);
@@ -370,7 +377,7 @@ export function evaluate(sleeves: Sleeve[], grid: string[], startIdx: number, be
     }
     const denom = V[i - 1] + W;
     if (denom > 1e-6) {
-      growth *= 1 + (V[i] - V[i - 1] - F) / denom;
+      growth *= Math.max(0, 1 + (V[i] - V[i - 1] - F) / denom);
       hadCapital = true;
     }
     push(i);
@@ -378,7 +385,7 @@ export function evaluate(sleeves: Sleeve[], grid: string[], startIdx: number, be
 
   const days = (toMs(endDate) - toMs(startDate)) / DAY;
   const annualize = (r: number | null) =>
-    r == null || days < 1 ? null : Math.pow(1 + r, 365 / days) - 1;
+    r == null || days < 1 || r <= -1 ? null : Math.pow(1 + r, 365 / days) - 1;
 
   const netFlows = inWindow.reduce((s, f) => s + f.amount, 0);
   const startValue = V[startIdx], endValue = V[n - 1];

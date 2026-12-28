@@ -1,3 +1,4 @@
+import type { OkxBill } from "@/lib/okxBills";
 import { Grant, Company, Transaction, IncomeEntry, TaxEntry, RetirementAccount, ExpenseEntry, NetWorthItem, NetWorthSnapshot, CryptoTransaction, VehicleEntry } from "@/types";
 
 // Sync hook — set by DriveSync component at runtime to avoid circular imports
@@ -53,6 +54,8 @@ export const saveExpenses = (v: ExpenseEntry[]): void => { save("fv_expenses", v
 export const loadCryptoTransactions = (): CryptoTransaction[] => load("fv_crypto_txns", []);
 export const saveCryptoTransactions = (v: CryptoTransaction[]): void => { save("fv_crypto_txns", v); triggerSync(); };
 export const loadCryptoSnapshot = (): { valueUSD: number; updatedAt: string } | null => load("fv_crypto_snapshot", null);
+export const loadOkxBills = (): OkxBill[] => load("fv_okx_bills", []);
+export const saveOkxBills = (v: OkxBill[]): void => { save("fv_okx_bills", v); triggerSync(); };
 export const saveCryptoSnapshot = (v: { valueUSD: number; updatedAt: string }): void => save("fv_crypto_snapshot", v);
 
 // Vehicles
@@ -86,6 +89,7 @@ export function collectAll() {
     fv_rsu_companies: loadCustomCompanies(),
     fv_portfolio_txns: loadTransactions(),
     fv_crypto_txns: loadCryptoTransactions(),
+    fv_okx_bills: loadOkxBills(),
     fv_income: loadIncome(),
     fv_tax: loadTax(),
     fv_retirement: loadRetirement(),
@@ -102,6 +106,7 @@ export function restoreAll(data: Partial<ReturnType<typeof collectAll>>) {
   if (data.fv_rsu_companies) save("fv_rsu_companies", data.fv_rsu_companies);
   if (data.fv_portfolio_txns) save("fv_portfolio_txns", data.fv_portfolio_txns);
   if (data.fv_crypto_txns) save("fv_crypto_txns", data.fv_crypto_txns);
+  if (data.fv_okx_bills) save("fv_okx_bills", data.fv_okx_bills);
   if (data.fv_income) save("fv_income", data.fv_income);
   if (data.fv_tax) save("fv_tax", data.fv_tax);
   if (data.fv_retirement) save("fv_retirement", data.fv_retirement);

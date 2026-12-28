@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { CryptoTransaction, CryptoTxType } from "@/types";
-import { loadCryptoTransactions, saveCryptoTransactions, saveCryptoSnapshot, loadCryptoSnapshot } from "@/lib/storage";
+import { loadCryptoTransactions, saveCryptoTransactions, saveCryptoSnapshot, loadCryptoSnapshot, loadOkxBills, saveOkxBills } from "@/lib/storage";
+import { OkxBill, billLabel } from "@/lib/okxBills";
 import KPICard from "@/components/ui/KPICard";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
 import {
@@ -22,6 +23,8 @@ const fmt = (n: number) =>
 const fmtAmt = (n: number) =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+const fmtSigned = (n: number) => `${n >= 0 ? "+" : "−"}${fmt(n)}`;
+const STABLECOINS = new Set(["USDT", "USDC", "USDG", "DAI", "FDUSD", "PYUSD", "TUSD", "BUSD", "USD"]);
 
 interface OkxTickerData {
   price: number;
@@ -108,6 +111,8 @@ export default function CryptoPage() {
   const [lastSynced, setLastSynced] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [bills, setBills] = useState<OkxBill[]>([]);
+  const [loadingBills, setLoadingBills] = useState(false);
 
   const { toasts, addToast, dismiss } = useToast();
   const didAutoSync = useRef(false);
@@ -128,6 +133,7 @@ export default function CryptoPage() {
   // Load data + auto-sync OKX on mount
   useEffect(() => {
     setTransactions(loadCryptoTransactions());
+    setBills(loadOkxBills());
     if (typeof window === "undefined") return;
     const key = localStorage.getItem("fv_okx_key") ?? "";
     const secret = localStorage.getItem("fv_okx_secret") ?? "";
@@ -172,35 +178,45 @@ export default function CryptoPage() {
   }, [transactions]);
 
   const holdings = aggregateHoldings(transactions, prices);
-  const okxTotalUSD = okxBalances
-    ? Object.values(okxBalances).reduce((s, b) => s + b.valueUSD, 0)
-    : 0;
-  const liveValue = okxBalances ? okxTotalUSD : holdings.reduce((s, h) => s + h.marketValue, 0);
 
-  // All-time P&L:
-  //   For each coin in OKX balance:
-  //     - If we have fills → cost = OKX amount × WAVG cost from fills; gain = OKX value − cost
-  //     - If no fills (deposit, stablecoin) → cost = current OKX value; gain = 0
-  //   Return % = total gain / total cost (includes stablecoin cost in denominator)
+  // OKX only returns a USD value (eqUsd) for the trading account. Value the full
+  // balance (trading + funding) at the live price so funding-account coins count too.
+  const okxValued: OkxBalances | null = okxBalances
+    ? Object.fromEntries(
+        Object.entries(okxBalances).map(([ccy, b]) => {
+          const px = STABLECOINS.has(ccy) ? 1 : prices[ccy];
+          return [ccy, { ...b, valueUSD: px ? (b.trading + b.funding) * px : b.valueUSD }];
+        })
+      )
+    : null;
+  const okxTotalUSD = okxValued
+    ? Object.values(okxValued).reduce((s, b) => s + b.valueUSD, 0)
+    : 0;
+  const liveValue = okxValued ? okxTotalUSD : holdings.reduce((s, h) => s + h.marketValue, 0);
+
+  // All-time P&L — only on coin amounts whose cost is known from imported trades.
+  //   For each coin in the OKX balance, the part backed by fills (up to the fills-implied
+  //   amount) is valued against its WAVG cost. Any extra amount (deposits, converts,
+  //   fiat buys, rewards) has no known cost, so it is reported as "untracked" instead of
+  //   being assigned the fills' average cost.
   //   Without OKX balances, falls back to transaction-only computation.
   const holdingsBySymbol = new Map(holdings.map((h) => [h.symbol, h]));
   let plGain = 0;
   let plCost = 0;
+  let untrackedValue = 0;
 
-  if (okxBalances) {
-    for (const [ccy, bal] of Object.entries(okxBalances)) {
-      const mktValue = bal.valueUSD;
+  if (okxValued) {
+    for (const [ccy, bal] of Object.entries(okxValued)) {
+      const totalAmt = bal.trading + bal.funding;
+      const unitValue = totalAmt > 0 ? bal.valueUSD / totalAmt : 0;
       const h = holdingsBySymbol.get(ccy);
-      if (h && h.avgCost > 0) {
-        const totalAmt = bal.trading + bal.funding;
-        const cost = totalAmt * h.avgCost;
+      const trackedAmt = h && h.avgCost > 0 && !STABLECOINS.has(ccy) ? Math.min(totalAmt, h.amount) : 0;
+      if (trackedAmt > 0) {
+        const cost = trackedAmt * h!.avgCost;
         plCost += cost;
-        plGain += mktValue - cost;
-      } else {
-        // No fills for this coin — treat cost = market value so it contributes
-        // to the return denominator but adds 0 to the gain numerator
-        plCost += mktValue;
+        plGain += trackedAmt * unitValue - cost;
       }
+      untrackedValue += (totalAmt - trackedAmt) * unitValue;
     }
   } else {
     plCost = holdings.reduce((s, h) => s + h.totalCost, 0);
@@ -211,8 +227,8 @@ export default function CryptoPage() {
   const allTimePct = plCost > 0 ? (plGain / plCost) * 100 : 0;
 
   // 24h portfolio change from OKX ticker data
-  const dayGain = okxBalances
-    ? Object.entries(okxBalances).reduce((sum, [ccy, bal]) => {
+  const dayGain = okxValued
+    ? Object.entries(okxValued).reduce((sum, [ccy, bal]) => {
         const tk = tickers[ccy];
         if (!tk || tk.change24h === 0) return sum;
         const totalAmt = bal.trading + bal.funding;
@@ -231,8 +247,8 @@ export default function CryptoPage() {
   }, [liveValue, transactions.length]);
 
   // Chart data — prefer OKX live balances, fall back to computed holdings
-  const pieData = (okxBalances
-    ? Object.entries(okxBalances)
+  const pieData = (okxValued
+    ? Object.entries(okxValued)
         .filter(([, b]) => b.valueUSD > 0.01)
         .sort(([, a], [, b]) => b.valueUSD - a.valueUSD)
         .map(([ccy, b]) => ({ name: ccy, value: b.valueUSD }))
@@ -308,6 +324,37 @@ export default function CryptoPage() {
     }
   }
 
+  async function loadAccountHistory() {
+    if (!okxKey || !okxSecret || !okxPassphrase) { addToast("Enter credentials first"); return; }
+    setLoadingBills(true);
+    try {
+      const res = await fetch("/api/okx/bills", { headers: okxCreds() });
+      const data = await res.json();
+      if (!res.ok) { addToast(`History failed: ${data.error}`); return; }
+      setBills(data.bills);
+      saveOkxBills(data.bills);
+      addToast(`Loaded ${data.total} account history records`);
+    } catch (err) {
+      addToast(`History failed: ${err instanceof Error ? err.message : "Network error"}`);
+    } finally {
+      setLoadingBills(false);
+    }
+  }
+
+  // Funding-account history summary: one row per bill type × currency
+  const billSummary = Object.values(
+    bills.reduce<Record<string, { label: string; ccy: string; count: number; net: number; first: number; last: number }>>((acc, b) => {
+      const k = `${b.type}|${b.ccy}`;
+      const row = (acc[k] ??= { label: billLabel(b.type), ccy: b.ccy, count: 0, net: 0, first: b.ts, last: b.ts });
+      row.count += 1;
+      row.net += b.balChg;
+      row.first = Math.min(row.first, b.ts);
+      row.last = Math.max(row.last, b.ts);
+      return acc;
+    }, {})
+  ).sort((a, b) => a.first - b.first);
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
   function remove(id: string) {
     const updated = transactions.filter((t) => t.id !== id);
     setTransactions(updated);
@@ -350,18 +397,19 @@ export default function CryptoPage() {
           <KPICard label="Total Value" value={fmt(liveValue)} />
           <KPICard
             label="24h Change"
-            value={okxBalances ? `${dayGain >= 0 ? "+" : ""}${fmt(dayGain)}` : "—"}
+            value={okxValued ? fmtSigned(dayGain) : "—"}
             positive={dayGain > 0}
             negative={dayGain < 0}
           />
           <KPICard
             label="All-time P&L"
-            value={plCost > 0 ? `${allTimeGain >= 0 ? "+" : ""}${fmt(allTimeGain)}` : "—"}
+            value={plCost > 0 ? fmtSigned(allTimeGain) : "—"}
+            sub={untrackedValue > 0.5 ? `Excludes ${fmt(untrackedValue)} with no trade history` : undefined}
             positive={plCost > 0 && allTimeGain > 0}
             negative={plCost > 0 && allTimeGain < 0}
           />
           <KPICard
-            label="Return"
+            label="Return (tracked)"
             value={plCost > 0 ? `${allTimePct >= 0 ? "+" : ""}${allTimePct.toFixed(1)}%` : "—"}
             positive={plCost > 0 && allTimePct > 0}
             negative={plCost > 0 && allTimePct < 0}
@@ -369,7 +417,7 @@ export default function CryptoPage() {
         </div>
 
         {/* Ticker Strip */}
-        {okxBalances && pieData.length > 0 && (
+        {okxValued && pieData.length > 0 && (
           <div className="flex gap-3 overflow-x-auto pb-2 mb-6" style={{ scrollbarWidth: "none" }}>
             {pieData.map((d, i) => {
               const tk = tickers[d.name];
@@ -475,7 +523,7 @@ export default function CryptoPage() {
                   Connected
                 </span>
               )}
-              {okxBalances && (
+              {okxValued && (
                 <span className="text-xs text-zinc-500 dark:text-zinc-400">— {fmt(okxTotalUSD)} total</span>
               )}
             </div>
@@ -518,10 +566,46 @@ export default function CryptoPage() {
                   className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-medium">
                   {importing ? "Importing…" : "Import All Trades"}
                 </button>
+                <button onClick={loadAccountHistory} disabled={loadingBills}
+                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-medium">
+                  {loadingBills ? "Loading history… (about 1s per 100 records)" : "Load Account History"}
+                </button>
               </div>
 
+              {billSummary.length > 0 && (
+                <div className="mt-4 overflow-x-auto">
+                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                    Funding account history — {bills.length} records, {day(bills[0].ts)} → {day(bills[bills.length - 1].ts)}
+                  </p>
+                  <table className="w-full text-sm min-w-[480px]">
+                    <thead>
+                      <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs">
+                        <th className="text-left px-3 py-2">Type</th>
+                        <th className="text-left px-3 py-2">Coin</th>
+                        <th className="text-right px-3 py-2">Count</th>
+                        <th className="text-right px-3 py-2">Net change</th>
+                        <th className="text-left px-3 py-2">First</th>
+                        <th className="text-left px-3 py-2">Last</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {billSummary.map((r) => (
+                        <tr key={`${r.label}|${r.ccy}`} className="border-b border-gray-100 dark:border-zinc-800/50">
+                          <td className="px-3 py-2">{r.label}</td>
+                          <td className="px-3 py-2 font-medium">{r.ccy}</td>
+                          <td className="px-3 py-2 text-right font-mono">{r.count}</td>
+                          <td className="px-3 py-2 text-right font-mono">{r.net >= 0 ? "+" : "−"}{fmtAmt(Math.abs(r.net))}</td>
+                          <td className="px-3 py-2 text-xs text-zinc-500">{day(r.first)}</td>
+                          <td className="px-3 py-2 text-xs text-zinc-500">{day(r.last)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               {/* Live balances table */}
-              {okxBalances && Object.keys(okxBalances).length > 0 && (
+              {okxValued && Object.keys(okxValued).length > 0 && (
                 <div className="mt-4 overflow-x-auto">
                   <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">Live Balances</p>
                   <table className="w-full text-sm min-w-[400px]">
@@ -535,7 +619,7 @@ export default function CryptoPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {Object.entries(okxBalances)
+                      {Object.entries(okxValued)
                         .sort(([, a], [, b]) => b.valueUSD - a.valueUSD)
                         .map(([ccy, bal]) => {
                           const tk = tickers[ccy];
