@@ -1,196 +1,332 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSession, signIn } from "next-auth/react";
+import {
+  AreaChart, Area, ResponsiveContainer, XAxis, YAxis, Tooltip, BarChart, Bar, CartesianGrid, PieChart, Pie, Cell,
+} from "recharts";
+import {
+  loadNetWorthItems, loadVehicles, loadNetWorthHistory, loadIncome, loadExpenses, loadTax, loadRetirement,
+} from "@/lib/storage";
+import { computeNetWorth } from "@/lib/netWorth";
+import { useLayout } from "@/components/layout/LayoutContext";
+import Icon, { IconName } from "@/components/ui/Icon";
+import { NAV } from "@/components/layout/nav";
+import HowItWorks from "@/components/home/HowItWorks";
+import { IncomeEntry, ExpenseEntry, NetWorthSnapshot, TaxEntry, RetirementAccount } from "@/types";
 
-const sections = [
-  { title: "Net Worth",  href: "/net-worth", desc: "Your total assets minus liabilities — the single most important financial number.", icon: "📋", color: "border-indigo-600 dark:border-indigo-700" },
-  { title: "Income",    href: "/income",    desc: "Track salary, bonuses, and other income sources.", icon: "💵", color: "border-emerald-600 dark:border-emerald-700" },
-  { title: "Expenses",  href: "/expenses",  desc: "Track monthly spending by category and see your savings rate.", icon: "💸", color: "border-orange-600 dark:border-orange-700" },
-  { title: "Tax", href: "/tax", desc: "Track federal and state taxes owed and withheld by year.", icon: "🧾", color: "border-yellow-600 dark:border-yellow-700" },
-  { title: "401(k)", href: "/retirement/401k", desc: "Log contributions, employer match, and balance.", icon: "🏦", color: "border-blue-600 dark:border-blue-700" },
-  { title: "HSA", href: "/retirement/hsa", desc: "Track health savings account contributions and balance.", icon: "🏥", color: "border-teal-600 dark:border-teal-700" },
-  { title: "IRA / Roth IRA", href: "/retirement/ira", desc: "Log IRA and Roth IRA contributions and year-end balance.", icon: "📑", color: "border-purple-600 dark:border-purple-700" },
-  { title: "Stock Portfolio", href: "/investment/portfolio", desc: "Track US and Taiwan stocks with live prices. CSV import/export supported.", icon: "📊", color: "border-blue-600 dark:border-blue-700" },
-  { title: "RSU", href: "/investment/rsu", desc: "Calculate vested and unvested RSU value across multiple grants and companies.", icon: "📈", color: "border-pink-600 dark:border-pink-700" },
-];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const HOW_IT_WORKS = [
-  {
-    title: "Stock Portfolio",
-    items: [
-      { label: "Cost basis", detail: "Weighted Average (WAVG) — every new buy blends purchase price + fees into the running average. Subsequent buys raise or lower the avg proportionally." },
-      { label: "Sells", detail: "Reduce the remaining cost basis proportionally (WAVG cost × shares sold). When all shares are sold the position fully closes and the cost resets to zero, so a future rebuy starts a brand-new cost cycle." },
-      { label: "Dividends", detail: "Tracked separately and improve the adjusted avg cost, but do not change the raw cost basis or the Capital Gain figure." },
-      { label: "Taiwan stocks", detail: "Pure-numeric tickers automatically get a .TW suffix. Prices are fetched in TWD and divided by the live USD/TWD rate so every position can be viewed in either currency." },
-      { label: "Amazon RSUs", detail: "Uses a 30-day trailing average price — not the live spot — anchored to the last Friday before the 15th of the prior month (OKX-style reference date)." },
-    ],
-  },
-  {
-    title: "Crypto",
-    items: [
-      { label: "Cost basis", detail: "Same WAVG algorithm as stocks, computed from your imported OKX spot fills. Fees are included in cost. Sell-all resets the cycle." },
-      { label: "All-time P&L", detail: "OKX live balance is the authoritative quantity. P&L = (OKX balance × WAVG avgCost from fills) subtracted from OKX market value. Only coins with fill history have a non-zero gain." },
-      { label: "Coins with no fills", detail: "Deposits and stablecoins (USDG, USDT…) have no fill records. They contribute 0 to the gain numerator but their current value is added to the cost denominator, so the return % correctly reflects your full capital deployed." },
-      { label: "Return %", detail: "Total gain ÷ total cost, where total cost = (fills-based cost basis for traded coins) + (current market value for coins with no fills)." },
-      { label: "24h Change", detail: "Sum of (balance × price change) for each coin using the 24h open price from OKX market tickers. Represents today's unrealised dollar move." },
-      { label: "Data source", detail: "Live balances and prices via OKX API (us.okx.com). Historical fills paginated from fills-history (up to 3 years) and fills (last 3 months), deduplicated by tradeId." },
-    ],
-  },
-  {
-    title: "Net Worth",
-    items: [
-      { label: "Formula", detail: "Net Worth = Total Assets − Total Liabilities." },
-      { label: "Auto-imported values", detail: "Stock portfolio market value, crypto OKX balance, and vested RSU value are read automatically from those modules — no double entry." },
-      { label: "Manual entries", detail: "Bank accounts, real estate, vehicles, loans, credit cards, etc. Each entry stores the amount in USD or TWD (converted at the live rate)." },
-      { label: "Trend chart", detail: "Deduplicates to one snapshot per month (the latest entry for that month) so multiple updates in the same month don't create duplicate data points." },
-    ],
-  },
-  {
-    title: "RSU",
-    items: [
-      { label: "Vesting schedule", detail: "Computed from grant date + each company's tranche schedule (percentage at each monthsFromGrant milestone). Built-in schedules for AMZN, GOOGL, META, NVDA, NFLX, MSFT, AAPL." },
-      { label: "Valuation", detail: "Vested shares × current spot price. Unvested shares × spot price (or trailing avg for Amazon). Total RSU value flows into Net Worth automatically." },
-      { label: "Amazon reference date", detail: "The last Friday that falls before the 15th of the prior calendar month. Amazon uses this date's 30-day trailing average price for RSU valuations instead of the live quote." },
-      { label: "Custom companies", detail: "Add any private or public company with a custom vesting tranche schedule. Private companies use a manually entered share price." },
-    ],
-  },
-  {
-    title: "Expenses",
-    items: [
-      { label: "Tracking", detail: "Every expense entry has a year, month, category, and optional sub-category. The monthly chart aggregates entries by month." },
-      { label: "Export report", detail: "Export any month range as Markdown (summaries, category/subcategory breakdowns, monthly trend, full ledger — ready to paste into an AI) or raw CSV. Download or copy to clipboard." },
-    ],
-  },
-  {
-    title: "Retirement Accounts",
-    items: [
-      { label: "Entries", detail: "Each record stores contributions, employer match (401k only), and end-of-period balance. Entries can be monthly or annual." },
-      { label: "Contribution limit", detail: "2025 limits displayed as reference: 401(k) $23,500 · HSA $4,300 · IRA $7,000. Not enforced — it's a reminder only." },
-      { label: "KPIs", detail: "Current Balance = most recent entry's balance. This Year Contributions = sum of all entries for the current year. This Month = the entry matching the current month, if any." },
-    ],
-  },
-  {
-    title: "Data & Privacy",
-    items: [
-      { label: "Storage", detail: "All data lives in your browser's localStorage under fv_* keys. Nothing is sent to any server by default." },
-      { label: "Google Drive sync", detail: "Optional. When signed in, data is backed up to a private file in your own Google Drive. Only you can access it. Sync triggers automatically on every save." },
-      { label: "OKX credentials", detail: "API key, secret, and passphrase are stored in localStorage only and are intentionally excluded from the Drive backup. Use a read-only OKX API key with no trade or withdraw permissions." },
-      { label: "Currency", detail: "A live USD/TWD rate is fetched from Yahoo Finance on pages that need it (portfolio, net worth). A fallback rate of 30.0 is used if the request fails." },
-    ],
-  },
-];
+const usd = (n: number, digits = 0) =>
+  `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+const compact = (n: number) =>
+  Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M` : Math.abs(n) >= 10_000 ? `$${(n / 1_000).toFixed(1)}k` : usd(n);
 
-function AccordionSection({ title, items }: { title: string; items: { label: string; detail: string }[] }) {
-  const [open, setOpen] = useState(false);
+interface HomeData {
+  nw: ReturnType<typeof computeNetWorth>;
+  history: NetWorthSnapshot[];
+  income: IncomeEntry[];
+  expenses: ExpenseEntry[];
+  tax: TaxEntry[];
+  retirement: RetirementAccount[];
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** One point per month (latest snapshot in each month). */
+function monthlyHistory(history: NetWorthSnapshot[]) {
+  const byMonth = new Map<string, NetWorthSnapshot>();
+  for (const s of [...history].sort((a, b) => a.date.localeCompare(b.date))) byMonth.set(s.date.slice(0, 7), s);
+  return [...byMonth.values()];
+}
+
+function Delta({ value, pct }: { value: number; pct: number | null }) {
+  const up = value >= 0;
   return (
-    <div className="border border-gray-200 dark:border-zinc-800 rounded-xl overflow-hidden">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-5 py-3.5 bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors text-left"
-      >
-        <span className="font-semibold text-sm text-zinc-800 dark:text-zinc-200">{title}</span>
-        <span className="text-zinc-400 text-xs ml-4 flex-shrink-0">{open ? "▲" : "▼"}</span>
-      </button>
-      {open && (
-        <div className="px-5 pb-5 pt-3 border-t border-gray-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-3">
-          {items.map((item) => (
-            <div key={item.label} className="flex gap-3">
-              <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 w-40 flex-shrink-0 pt-0.5">{item.label}</span>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">{item.detail}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <span className={up ? "chip-pos" : "chip-neg"}>
+      <Icon name={up ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" strokeWidth={2} />
+      {up ? "+" : "−"}{usd(Math.abs(value))}{pct != null && ` · ${up ? "+" : "−"}${Math.abs(pct).toFixed(1)}%`}
+    </span>
   );
 }
 
-export default function DashboardPage() {
+function Tile({ href, icon, label, value, sub, tone }: {
+  href: string; icon: IconName; label: string; value: string; sub?: string; tone?: "pos" | "neg";
+}) {
+  return (
+    <Link href={href} className="card group flex flex-col justify-between gap-3 p-4 sm:p-5 transition-colors hover:border-line-strong">
+      <div className="flex items-center justify-between">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-2 text-muted group-hover:text-accent transition-colors">
+          <Icon name={icon} className="w-[18px] h-[18px]" />
+        </span>
+        <Icon name="chevronRight" className="w-4 h-4 text-subtle opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
+      </div>
+      <div>
+        <p className="kicker">{label}</p>
+        <p className={`mt-1 text-xl sm:text-2xl font-semibold tracking-tight tabular-nums ${tone === "pos" ? "text-pos" : tone === "neg" ? "text-neg" : "text-fg"}`}>{value}</p>
+        {sub && <p className="mt-1 text-xs text-subtle truncate">{sub}</p>}
+      </div>
+    </Link>
+  );
+}
+
+export default function HomePage() {
   const { data: session, status } = useSession();
-  const [showDocs, setShowDocs] = useState(false);
+  const { hideValues } = useLayout();
+  const [data, setData] = useState<HomeData | null>(null);
+
+  useEffect(() => {
+    fetch("/api/fx")
+      .then((r) => r.json())
+      .then((d) => (typeof d.rate === "number" ? d.rate : 30))
+      .catch(() => 30)
+      .then((fx: number) =>
+        setData({
+          nw: computeNetWorth(loadNetWorthItems(), loadVehicles(), fx),
+          history: loadNetWorthHistory(),
+          income: loadIncome(),
+          expenses: loadExpenses(),
+          tax: loadTax(),
+          retirement: loadRetirement(),
+        })
+      );
+  }, []);
+
+  const m = (s: string) => (hideValues ? "••••" : s);
+  const year = new Date().getFullYear();
+  const month = new Date().getMonth() + 1;
+  const firstName = session?.user?.name?.split(" ")[0];
+  const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+
+  // ── Derived ──
+  const nw = data?.nw;
+  const hist = data ? monthlyHistory(data.history) : [];
+  const prev = hist.length >= 2 ? hist[hist.length - 2] : null;
+  const change = nw && prev ? nw.netWorth - prev.netWorth : null;
+  const changePct = change != null && prev && prev.netWorth !== 0 ? (change / Math.abs(prev.netWorth)) * 100 : null;
+  const spark = [...hist.slice(0, -1).map((s) => ({ d: s.date.slice(0, 7), v: s.netWorth })), ...(nw ? [{ d: "Now", v: nw.netWorth }] : [])];
+
+  const incY = data?.income.filter((e) => e.year === year) ?? [];
+  const expY = data?.expenses.filter((e) => e.year === year) ?? [];
+  const incomeYTD = incY.reduce((s, e) => s + e.amountUSD, 0);
+  const expenseYTD = expY.reduce((s, e) => s + e.amountUSD, 0);
+  const savingsRate = incomeYTD > 0 ? ((incomeYTD - expenseYTD) / incomeYTD) * 100 : null;
+  const flowData = MONTHS.slice(0, month).map((label, i) => ({
+    label,
+    income: incY.filter((e) => e.month === i + 1).reduce((s, e) => s + e.amountUSD, 0),
+    expenses: expY.filter((e) => e.month === i + 1).reduce((s, e) => s + e.amountUSD, 0),
+  }));
+  const thisMonthSpend = flowData[month - 1]?.expenses ?? 0;
+
+  const taxY = data?.tax.find((t) => t.year === year) ?? data?.tax.find((t) => t.year === year - 1);
+  const taxBalance = taxY ? taxY.federalPaid + taxY.statePaid - taxY.federalOwed - taxY.stateOwed : null;
+
+  const retContribYTD = (data?.retirement ?? [])
+    .filter((e) => e.year === year)
+    .reduce((s, e) => s + e.contributions + (e.employerMatch ?? 0), 0);
+
+  const alloc = (nw?.allocation ?? []).filter((a) => a.value > 0);
+  const allocTotal = alloc.reduce((s, a) => s + a.value, 0);
 
   return (
-    <div className="p-4 sm:p-8 max-w-5xl mx-auto">
-      {/* Sign-in banner — shown only when logged out */}
-      {status !== "loading" && !session && (
-        <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-5 py-4">
-          <div>
-            <p className="font-semibold text-blue-900 dark:text-blue-200 text-sm">Sync your data across devices</p>
-            <p className="text-blue-700 dark:text-blue-400 text-xs mt-0.5">
-              Sign in with Google to back up and restore your data via Google Drive — stored privately in your own account, no one else can access it. Uses your existing Google account, no new signup needed.
-            </p>
-          </div>
-          <button
-            onClick={() => signIn("google")}
-            className="shrink-0 flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24">
-              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#fff"/>
-              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#fff"/>
-              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#fff"/>
-              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#fff"/>
-            </svg>
-            Sign in with Google
+    <div className="page max-w-7xl">
+      {/* Header */}
+      <div className="mb-6 sm:mb-8 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-subtle">{today}</p>
+          <h1 className="page-title mt-0.5">{greeting()}{firstName ? `, ${firstName}` : ""}</h1>
+        </div>
+        {status !== "loading" && !session && (
+          <button onClick={() => signIn("google")} className="btn-secondary btn-sm">
+            <Icon name="cloud" className="w-4 h-4" /> Back up to Google Drive
           </button>
-        </div>
-      )}
-
-      {/* Signed-in status banner */}
-      {session?.user && (
-        <div className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-5 py-3">
-          {session.user.image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={session.user.image} alt="" className="w-7 h-7 rounded-full" />
-          )}
-          <div>
-            <p className="text-sm font-medium text-emerald-900 dark:text-emerald-200">{session.user.name}</p>
-            <p className="text-xs text-emerald-700 dark:text-emerald-400">Drive sync active — your data is backed up automatically.</p>
-          </div>
-        </div>
-      )}
-
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-zinc-900 dark:text-white">Dashboard</h1>
-        <p className="text-zinc-500 dark:text-zinc-400 mt-1">All your financial data, stored privately in your browser.</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {sections.map((s) => (
-          <Link
-            key={s.href}
-            href={s.href}
-            className={`block bg-white dark:bg-zinc-900 border-l-4 ${s.color} rounded-xl p-5 hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors border border-gray-200 dark:border-zinc-800`}
-          >
-            <div className="text-2xl mb-2">{s.icon}</div>
-            <h2 className="text-zinc-900 dark:text-white font-semibold text-base mb-1">{s.title}</h2>
-            <p className="text-zinc-500 dark:text-zinc-400 text-sm leading-relaxed">{s.desc}</p>
-          </Link>
-        ))}
-      </div>
-
-      {/* Calculation reference */}
-      <div className="mt-10">
-        <button
-          onClick={() => setShowDocs(!showDocs)}
-          className="flex items-center gap-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors mb-4"
-        >
-          <span className="text-base">{showDocs ? "▼" : "▶"}</span>
-          How calculations work
-        </button>
-
-        {showDocs && (
-          <div className="space-y-2">
-            <p className="text-xs text-zinc-400 dark:text-zinc-500 mb-4">
-              Reference guide for every formula and data source used across FinView.
-            </p>
-            {HOW_IT_WORKS.map((section) => (
-              <AccordionSection key={section.title} title={section.title} items={section.items} />
-            ))}
-          </div>
         )}
       </div>
+
+      {/* Hero: net worth */}
+      <section className="relative overflow-hidden rounded-3xl border border-line bg-surface mb-4 sm:mb-6">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_0%_0%,var(--accent-soft),transparent_60%)]" />
+        <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] lg:items-center">
+          <div>
+            <p className="kicker">Net worth</p>
+            <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">
+              {nw ? m(usd(nw.netWorth)) : <span className="inline-block h-11 w-56 rounded-xl bg-surface-2 animate-pulse" />}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 min-h-6">
+              {change != null && !hideValues && <Delta value={change} pct={changePct} />}
+              {prev && <span className="text-xs text-subtle">vs {new Date(`${prev.date}T00:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}</span>}
+            </div>
+            {nw && (
+              <dl className="mt-6 grid grid-cols-3 gap-3 max-w-md">
+                {[
+                  ["Assets", usd(nw.totalAssets)],
+                  ["Liabilities", usd(nw.totalLiabilities)],
+                  ["Debt ratio", `${nw.debtToAsset.toFixed(1)}%`],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-xs text-subtle">{k}</dt>
+                    <dd className="mt-0.5 text-sm sm:text-base font-semibold tabular-nums">{k === "Debt ratio" ? v : m(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+          <div className="h-40 sm:h-48 -mx-2 sm:mx-0">
+            {spark.length >= 2 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={spark} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
+                  <defs>
+                    <linearGradient id="nwFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="d" hide />
+                  <YAxis hide domain={["dataMin", "dataMax"]} />
+                  <Tooltip formatter={(v) => [m(usd(Number(v))), "Net worth"]} />
+                  <Area type="monotone" dataKey="v" stroke="var(--accent)" strokeWidth={2.25} fill="url(#nwFill)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid h-full place-items-center rounded-2xl border border-dashed border-line text-xs text-subtle">
+                Your net worth trend appears here after a couple of months.
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Tiles */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6">
+        <Tile href="/investment/portfolio" icon="chart" label="Stocks" value={nw ? m(compact(nw.portfolioUSD)) : "—"}
+          sub={nw?.portfolioYear ? "Brokerage portfolio" : "Add your first trade"} />
+        <Tile href="/retirement/401k" icon="piggy" label="Retirement" value={nw ? m(compact(nw.retirementTotal)) : "—"}
+          sub={retContribYTD > 0 ? `${m(compact(retContribYTD))} contributed in ${year}` : "401(k) · HSA · IRA"} />
+        <Tile href="/investment/crypto" icon="bitcoin" label="Crypto" value={nw ? m(compact(nw.cryptoUSD)) : "—"}
+          sub={nw?.cryptoSnap ? `OKX · ${nw.cryptoSnap.updatedAt}` : "Connect OKX"} />
+        <Tile href="/net-worth" icon="wallet" label="Cash" value={nw ? m(compact(nw.cashUSD)) : "—"} sub="Bank accounts" />
+      </div>
+
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3 mb-4 sm:mb-6">
+        {/* Cash flow */}
+        <section className="card p-5 sm:p-6 lg:col-span-2">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+            <div>
+              <p className="card-title">Cash flow · {year}</p>
+              <p className="text-xs text-subtle mt-0.5">Income vs. expenses by month</p>
+            </div>
+            <Link href="/expenses" className="btn-ghost btn-sm -mr-2">Details <Icon name="chevronRight" className="w-3.5 h-3.5" /></Link>
+          </div>
+          <div className="grid grid-cols-3 gap-3 mb-5">
+            <div><p className="text-xs text-subtle">Income YTD</p><p className="mt-0.5 font-semibold tabular-nums text-pos">{m(usd(incomeYTD))}</p></div>
+            <div><p className="text-xs text-subtle">Spent YTD</p><p className="mt-0.5 font-semibold tabular-nums">{m(usd(expenseYTD))}</p></div>
+            <div><p className="text-xs text-subtle">Savings rate</p><p className="mt-0.5 font-semibold tabular-nums">{savingsRate != null ? `${savingsRate.toFixed(0)}%` : "—"}</p></div>
+          </div>
+          <div className="h-52 -ml-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={flowData} barGap={3} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} />
+                <YAxis tickLine={false} axisLine={false} width={44}
+                  tickFormatter={(v) => (hideValues ? "" : v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`)} />
+                <Tooltip formatter={(v, name) => [m(usd(Number(v))), name === "income" ? "Income" : "Expenses"]} />
+                <Bar dataKey="income" fill="var(--pos)" radius={[6, 6, 0, 0]} maxBarSize={18} />
+                <Bar dataKey="expenses" fill="var(--accent)" radius={[6, 6, 0, 0]} maxBarSize={18} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        {/* Allocation */}
+        <section className="card p-5 sm:p-6">
+          <div className="flex items-start justify-between mb-2">
+            <div>
+              <p className="card-title">Allocation</p>
+              <p className="text-xs text-subtle mt-0.5">Share of total assets</p>
+            </div>
+            <Link href="/net-worth" className="btn-ghost btn-sm -mr-2">Net worth <Icon name="chevronRight" className="w-3.5 h-3.5" /></Link>
+          </div>
+          {alloc.length > 0 ? (
+            <>
+              <div className="h-40">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={alloc} dataKey="value" nameKey="label" innerRadius="62%" outerRadius="92%" paddingAngle={2} stroke="none">
+                      {alloc.map((a) => <Cell key={a.label} fill={a.color} />)}
+                    </Pie>
+                    <Tooltip formatter={(v, name) => [`${((Number(v) / allocTotal) * 100).toFixed(1)}%`, name]} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {alloc.map((a) => (
+                  <li key={a.label} className="flex items-center gap-2 text-sm">
+                    <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: a.color }} />
+                    <span className="text-muted flex-1 truncate">{a.label}</span>
+                    <span className="tabular-nums font-medium">{((a.value / allocTotal) * 100).toFixed(1)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-subtle py-10 text-center">No assets yet.</p>
+          )}
+        </section>
+      </div>
+
+      {/* Smaller stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-8 sm:mb-10">
+        <Link href="/expenses" className="card flex items-center gap-4 p-4 sm:p-5 hover:border-line-strong transition-colors">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent-soft text-accent"><Icon name="expenses" className="w-5 h-5" /></span>
+          <div className="min-w-0">
+            <p className="text-xs text-subtle">Spent in {MONTHS[month - 1]}</p>
+            <p className="font-semibold tabular-nums">{m(usd(thisMonthSpend))}</p>
+          </div>
+        </Link>
+        <Link href="/tax" className="card flex items-center gap-4 p-4 sm:p-5 hover:border-line-strong transition-colors">
+          <span className={`grid h-10 w-10 place-items-center rounded-xl ${taxBalance != null && taxBalance < 0 ? "bg-neg-soft text-neg" : "bg-pos-soft text-pos"}`}>
+            <Icon name="tax" className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs text-subtle">Tax {taxY ? taxY.year : ""}</p>
+            <p className="font-semibold tabular-nums">
+              {taxBalance == null ? "No estimate yet" : `${m(usd(Math.abs(taxBalance)))} ${taxBalance >= 0 ? "refund" : "due"}`}
+            </p>
+          </div>
+        </Link>
+        <Link href="/investment/performance" className="card flex items-center gap-4 p-4 sm:p-5 hover:border-line-strong transition-colors">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-warn-soft text-warn"><Icon name="trophy" className="w-5 h-5" /></span>
+          <div className="min-w-0">
+            <p className="text-xs text-subtle">Performance</p>
+            <p className="font-semibold">All accounts vs VOO</p>
+          </div>
+        </Link>
+      </div>
+
+      {/* All sections */}
+      <section>
+        <p className="kicker mb-3">All sections</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {NAV.flatMap((g) => g.items).filter((i) => i.href !== "/").map((item) => (
+            <Link key={item.href} href={item.href}
+              className="card group flex items-start gap-3 p-3.5 sm:p-4 hover:border-line-strong transition-colors">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted group-hover:bg-accent-soft group-hover:text-accent transition-colors">
+                <Icon name={item.icon} className="w-[18px] h-[18px]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-fg">{item.label}</span>
+                <span className="block text-xs text-subtle leading-snug mt-0.5 line-clamp-2">{item.desc}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <HowItWorks />
     </div>
   );
 }

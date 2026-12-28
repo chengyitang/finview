@@ -127,7 +127,7 @@ export default function PerformancePage() {
   }
 
   if (!data || loading) {
-    return <div className="p-8 text-sm text-zinc-500">Loading price history…</div>;
+    return <div className="p-8 text-sm text-muted">Loading price history…</div>;
   }
 
   // ── Build sleeves ──
@@ -194,15 +194,15 @@ export default function PerformancePage() {
   const chartData = total?.series.map((p) => ({ ...p, label: p.date.slice(0, 7) })) ?? [];
 
   return (
-    <div className="p-4 sm:p-8 max-w-6xl mx-auto">
-      <h1 className="text-2xl font-bold mb-1">Performance vs VOO</h1>
-      <p className="text-zinc-500 dark:text-zinc-400 text-sm mb-6">
+    <div className="page max-w-7xl">
+      <h1 className="page-title">Performance vs VOO</h1>
+      <p className="page-sub mb-6 sm:mb-8">
         All selected accounts combined into one portfolio, in USD. Compared with a shadow portfolio that puts
         the exact same contributions and withdrawals into VOO on the same dates.
       </p>
 
       {!hasAny ? (
-        <p className="text-sm text-zinc-500">No transactions, retirement entries, crypto, or RSU grants yet.</p>
+        <p className="text-sm text-muted">No transactions, retirement entries, crypto, or RSU grants yet.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -210,35 +210,34 @@ export default function PerformancePage() {
               const on = enabled.includes(k);
               return (
                 <button key={k} onClick={() => toggle(k)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${on
-                    ? "bg-blue-600 border-blue-600 text-white"
-                    : "bg-transparent border-gray-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800"}`}>
-                  {on ? "✓ " : ""}{SLEEVE_LABELS[k]}
+                  aria-pressed={on}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${on
+                    ? "bg-accent-soft border-accent/30 text-accent"
+                    : "bg-transparent border-line text-subtle hover:bg-surface-2 hover:text-fg"}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${on ? "bg-accent" : "bg-line-strong"}`} />
+                  {SLEEVE_LABELS[k]}
                 </button>
               );
             })}
             <span className="flex-1" />
-            {PERIODS.map((p) => (
-              <button key={p} onClick={() => setPeriod(p)}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${period === p
-                  ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                  : "bg-gray-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-700"}`}>
-                {p}
-              </button>
-            ))}
+            <div className="segmented">
+              {PERIODS.map((p) => (
+                <button key={p} onClick={() => setPeriod(p)} data-active={period === p}>{p}</button>
+              ))}
+            </div>
           </div>
 
           {!total ? (
-            <p className="text-sm text-zinc-500">Select at least one account.</p>
+            <p className="text-sm text-muted">Select at least one account.</p>
           ) : (
             <>
-              <p className="text-sm text-zinc-600 dark:text-zinc-300 mb-4">
+              <p className="text-sm text-muted mb-4">
                 {total.startDate} → {total.endDate}
-                {clipped && <span className="text-zinc-400"> (history starts here)</span>}
+                {clipped && <span className="text-subtle"> (history starts here)</span>}
                 {" · "}
                 {hideValues ? "Same cash flows into VOO" : (
                   <>Same cash flows into VOO would be worth <b>{usd(total.shadowEnd)}</b> —{" "}
-                    you are <b className={diff >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}>
+                    you are <b className={diff >= 0 ? "text-pos" : "text-neg"}>
                       {usd(Math.abs(diff))} {diff >= 0 ? "ahead" : "behind"}</b>.</>
                 )}
               </p>
@@ -258,11 +257,11 @@ export default function PerformancePage() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-                <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4">
-                  <p className="text-sm font-medium mb-3 text-zinc-600 dark:text-zinc-300">Value: you vs same cash into VOO</p>
+                <div className="card p-4">
+                  <p className="text-sm font-medium mb-3 text-muted">Value: you vs same cash into VOO</p>
                   <ResponsiveContainer width="100%" height={280}>
                     <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-700" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
                       <XAxis dataKey="label" tick={{ fill: "#71717a", fontSize: 11 }} minTickGap={24} />
                       <YAxis tick={{ fill: "#71717a", fontSize: 11 }} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} width={48} />
                       <Tooltip formatter={(v, name) => [mask(usd(Number(v))), name]} labelStyle={{ color: "#111" }} />
@@ -273,11 +272,11 @@ export default function PerformancePage() {
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4">
-                  <p className="text-sm font-medium mb-3 text-zinc-600 dark:text-zinc-300">Time-weighted return vs VOO total return</p>
+                <div className="card p-4">
+                  <p className="text-sm font-medium mb-3 text-muted">Time-weighted return vs VOO total return</p>
                   <ResponsiveContainer width="100%" height={280}>
                     <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-700" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
                       <XAxis dataKey="label" tick={{ fill: "#71717a", fontSize: 11 }} minTickGap={24} />
                       <YAxis tick={{ fill: "#71717a", fontSize: 11 }} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} width={48} />
                       <Tooltip formatter={(v, name) => [`${Number(v).toFixed(1)}%`, name]} labelStyle={{ color: "#111" }} />
@@ -290,10 +289,10 @@ export default function PerformancePage() {
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-x-auto mb-6">
+              <div className="card overflow-x-auto mb-6">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
+                    <tr className="border-b border-line text-muted">
                       <th className="text-left px-4 py-3">Account</th>
                       <th className="text-right px-4 py-3">Value</th>
                       <th className="text-right px-4 py-3">Net added</th>
@@ -305,15 +304,15 @@ export default function PerformancePage() {
                   </thead>
                   <tbody>
                     {[...rows, { key: "total" as const, r: total }].map(({ key, r }) => (
-                      <tr key={key} className={`border-b border-gray-100 dark:border-zinc-800/50 ${key === "total" ? "font-semibold" : ""}`}>
+                      <tr key={key} className={`border-b border-line ${key === "total" ? "font-semibold" : ""}`}>
                         <td className="px-4 py-3">{key === "total" ? "Total" : SLEEVE_LABELS[key]}</td>
                         <td className="px-4 py-3 text-right font-mono">{mask(usd(r.endValue))}</td>
                         <td className="px-4 py-3 text-right font-mono">{mask(usd(r.netFlows))}</td>
-                        <td className={`px-4 py-3 text-right font-mono ${r.gain >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                        <td className={`px-4 py-3 text-right font-mono ${r.gain >= 0 ? "text-pos" : "text-neg"}`}>
                           {mask(usd(r.gain))}
                         </td>
                         <td className="px-4 py-3 text-right font-mono">{pct(r.xirr)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-500">{pct(r.shadowXirr)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-muted">{pct(r.shadowXirr)}</td>
                         <td className="px-4 py-3 text-right font-mono">{pct(r.twrAnnualized)}</td>
                       </tr>
                     ))}
@@ -324,15 +323,15 @@ export default function PerformancePage() {
           )}
 
           {warnings.length > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/40 rounded-xl px-4 py-3 mb-6">
-              <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">Data notes</p>
-              <ul className="text-xs text-amber-800 dark:text-amber-300/80 list-disc pl-4 space-y-0.5">
+            <div className="notice-warn mb-6">
+              <p className="text-xs font-semibold mb-1">Data notes</p>
+              <ul className="text-xs text-fg/80 list-disc pl-4 space-y-1">
                 {[...new Set(warnings)].map((w) => <li key={w}>{w}</li>)}
               </ul>
             </div>
           )}
 
-          <details className="text-xs text-zinc-500 dark:text-zinc-400">
+          <details className="text-xs text-muted">
             <summary className="cursor-pointer font-medium mb-2">How this is calculated</summary>
             <ul className="list-disc pl-4 space-y-1">
               <li><b>Cash flows:</b> brokerage buys add money; sells and cash dividends take it out. Retirement contributions and employer match add money in the middle of each month. Each vested RSU counts as added money at that day&apos;s price. Crypto buys and receives add money; sells and sends take it out.</li>

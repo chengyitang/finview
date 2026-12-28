@@ -5,6 +5,7 @@ import { Transaction, ActivePosition, ClosedPosition } from "@/types";
 import { loadTransactions, saveTransactions, loadAssetsHistory, saveAssetsHistory } from "@/lib/storage";
 import { normalizeTicker, detectCurrency, aggregatePortfolio } from "@/lib/portfolio";
 import KPICard from "@/components/ui/KPICard";
+import Icon from "@/components/ui/Icon";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
 import {
   PieChart, Pie, Cell, Tooltip, LineChart, Line, CartesianGrid, XAxis, YAxis,
@@ -30,7 +31,7 @@ const fmt2 = (n: number) =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
-const INPUT = "w-full bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100";
+const INPUT = "input";
 
 type MarketFilter = "all" | "US" | "TW";
 
@@ -623,36 +624,36 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   const btnFilter = (f: MarketFilter) =>
     `px-3 py-1 rounded-lg text-sm font-medium border transition-colors ${
       marketFilter === f
-        ? "bg-blue-600 border-blue-500 text-white"
-        : "border-gray-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800"
+        ? "bg-accent border-accent text-white"
+        : "border-line-strong text-muted hover:bg-surface-2"
     }`;
 
   return (
     <>
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+    <div className="page max-w-7xl">
       <div className="mb-4">
-        <h1 className="text-2xl font-bold">Stock Portfolio</h1>
-        <p className="text-zinc-500 dark:text-zinc-400 text-sm">Live prices via Yahoo Finance.</p>
+        <h1 className="page-title">Stock Portfolio</h1>
+        <p className="text-muted text-sm">Live prices via Yahoo Finance.</p>
       </div>
 
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl mb-4 overflow-hidden">
+      <div className="card mb-4 overflow-hidden">
         <button
           onClick={() => setShowFilters(!showFilters)}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors"
+          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
         >
           <span className="font-semibold text-sm">Filters</span>
           <div className="flex items-center gap-3">
-            <span className="text-xs text-zinc-400">
+            <span className="text-xs text-subtle">
               {marketFilter === "all" ? "All markets" : marketFilter} · {displayCurrency}
             </span>
-            <span className="text-zinc-400 text-xs">{showFilters ? "▲" : "▼"}</span>
+            <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showFilters ? "rotate-180" : ""}`} />
           </div>
         </button>
         {showFilters && (
-          <div className="px-5 pb-4 border-t border-gray-100 dark:border-zinc-800 pt-4">
+          <div className="px-5 pb-4 border-t border-line pt-4">
             <div className="flex flex-wrap gap-4">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">Market:</span>
+                <span className="text-xs text-muted">Market:</span>
                 {(["all", "US", "TW"] as const).map((f) => (
                   <button key={f} onClick={() => setMarketFilter(f)} className={btnFilter(f)}>
                     {f === "all" ? "All" : f}
@@ -660,25 +661,25 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                 ))}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">Currency:</span>
+                <span className="text-xs text-muted">Currency:</span>
                 {(["USD", "TWD"] as const).map((c) => (
                   <button key={c} onClick={() => setDisplayCurrency(c)}
                     className={`px-3 py-1 rounded-lg text-sm font-medium border transition-colors ${
                       displayCurrency === c
-                        ? "bg-blue-600 border-blue-500 text-white"
-                        : "border-gray-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                        ? "bg-accent border-accent text-white"
+                        : "border-line-strong text-muted hover:bg-surface-2"
                     }`}>
                     {c}
                   </button>
                 ))}
               </div>
               <button onClick={() => fetchPricesAndFx(transactions)}
-                className="px-3 py-1 rounded-lg text-sm border border-gray-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors">
+                className="btn-secondary btn-sm">
                 {loading ? "Refreshing..." : "Refresh Prices"}
               </button>
             </div>
             {displayCurrency === "TWD" && (
-              <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">USD/TWD rate: {fxRate.toFixed(2)}</p>
+              <p className="text-xs text-subtle mt-2">USD/TWD rate: {fxRate.toFixed(2)}</p>
             )}
           </div>
         )}
@@ -700,11 +701,11 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
       {(pieData.length > 0 || assetsChartData.length > 0) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
           {assetsChartData.length > 0 && (
-            <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4">
-              <p className="text-sm font-medium mb-3 text-zinc-600 dark:text-zinc-300">Total Assets Growth</p>
+            <div className="card p-4">
+              <p className="text-sm font-medium mb-3 text-muted">Total Assets Growth</p>
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={assetsChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-700" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
                   <XAxis dataKey="year" tick={{ fill: "#71717a", fontSize: 12 }} />
                   <YAxis tick={{ fill: "#71717a", fontSize: 12 }}
                     tickFormatter={(v) => v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1_000).toFixed(0)}k`} />
@@ -716,8 +717,8 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </div>
           )}
           {pieData.length > 0 && (
-            <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4">
-              <p className="text-sm font-medium mb-3 text-zinc-600 dark:text-zinc-300">Asset Allocation</p>
+            <div className="card p-4">
+              <p className="text-sm font-medium mb-3 text-muted">Asset Allocation</p>
               <ResponsiveContainer width="100%" height={280}>
                 <PieChart margin={{ top: 20, right: 30, bottom: 20, left: 30 }}>
                   <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({ name }) => name}>
@@ -740,37 +741,37 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
       )}
 
       {/* Add / Edit Transaction Form */}
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl mb-4 overflow-hidden">
+      <div className="card mb-4 overflow-hidden">
         <button
           onClick={() => { if (editingTxId) cancelEditTx(); setShowForm(!showForm); }}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors"
+          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
         >
           <span className="font-semibold text-sm">{editingTxId ? "Edit Transaction" : "Add Transaction"}</span>
-          <span className="text-zinc-400 text-xs">{showForm ? "▲" : "▼"}</span>
+          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
         </button>
         {showForm && (
-          <div className="px-5 pb-5 border-t border-gray-100 dark:border-zinc-800 pt-4">
+          <div className="px-5 pb-5 border-t border-line pt-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Date</label>
+                <label className="text-xs text-muted mb-1 block">Date</label>
                 <input type="date" value={form.date}
                   onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
                   className={INPUT} />
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Ticker</label>
+                <label className="text-xs text-muted mb-1 block">Ticker</label>
                 <input type="text" placeholder="AAPL / 2330" value={form.ticker}
                   onChange={(e) => setForm((f) => ({ ...f, ticker: e.target.value }))}
                   className={`${INPUT} uppercase`} />
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Stock Name</label>
+                <label className="text-xs text-muted mb-1 block">Stock Name</label>
                 <input type="text" placeholder="Apple Inc." value={form.stockName}
                   onChange={(e) => setForm((f) => ({ ...f, stockName: e.target.value }))}
                   className={INPUT} />
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Type</label>
+                <label className="text-xs text-muted mb-1 block">Type</label>
                 <select value={form.type}
                   onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as Transaction["type"] }))}
                   className={INPUT}>
@@ -778,7 +779,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                 </select>
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <label className="text-xs text-muted mb-1 block">
                   {form.type === "Dividend" ? "Shares (0 ok)" : "Shares"}
                 </label>
                 <input type="number" placeholder="100" value={form.shares}
@@ -786,7 +787,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   className={INPUT} />
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <label className="text-xs text-muted mb-1 block">
                   {form.type === "Dividend" ? "Dividend Amount" : "Price per Share"}
                 </label>
                 <input type="number" placeholder="0.00" value={form.price}
@@ -794,7 +795,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   className={INPUT} />
               </div>
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Fee</label>
+                <label className="text-xs text-muted mb-1 block">Fee</label>
                 <input type="number" placeholder="0" value={form.fee}
                   onChange={(e) => setForm((f) => ({ ...f, fee: e.target.value }))}
                   className={INPUT} />
@@ -802,12 +803,12 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </div>
             <div className="flex gap-2 mt-3">
               <button onClick={addTransaction}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-medium">
+                className="btn-primary">
                 {editingTxId ? "Save Changes" : "Add"}
               </button>
               {editingTxId && (
                 <button onClick={cancelEditTx}
-                  className="bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 px-4 py-2 rounded-lg text-sm">
+                  className="bg-surface-2 hover:bg-surface-3 text-fg/90 px-4 py-2 rounded-lg text-sm">
                   Cancel
                 </button>
               )}
@@ -817,21 +818,18 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 mb-4 border-b border-gray-200 dark:border-zinc-800">
-        {(["active", "closed", "transactions"] as const).map((tab) => (
-          <button key={tab} onClick={() => setActiveTab(tab)}
-            className={`px-3 py-2 text-sm font-medium transition-colors capitalize ${
-              activeTab === tab
-                ? "text-zinc-900 dark:text-white border-b-2 border-blue-500"
-                : "text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
-            }`}>
-            {tab === "active" ? "Active" : tab === "closed" ? "Closed" : "Transactions"}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="segmented">
+          {(["active", "closed", "transactions"] as const).map((tab) => (
+            <button key={tab} onClick={() => setActiveTab(tab)} data-active={activeTab === tab}>
+              {tab === "active" ? "Active" : tab === "closed" ? "Closed" : "Transactions"}
+            </button>
+          ))}
+        </div>
         <div className="flex-1" />
-        <div className="flex items-center gap-2 mb-1">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
             </svg>
             <input
@@ -839,18 +837,18 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
               placeholder="Search…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-7 pr-3 py-1 text-sm bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 w-32 focus:w-44 transition-all focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="input !py-1.5 !pl-8 w-36 sm:focus:w-48 transition-all"
             />
           </div>
           <button onClick={generateReport}
-            className="px-3 py-1 rounded-lg text-sm border border-gray-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors">
+            className="btn-secondary btn-sm">
             Report
           </button>
           <button onClick={exportCSV}
-            className="px-3 py-1 rounded-lg text-sm border border-gray-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors">
+            className="btn-secondary btn-sm">
             Export
           </button>
-          <label className="px-3 py-1 rounded-lg text-sm border border-gray-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
+          <label className="btn-secondary btn-sm cursor-pointer">
             Import
             <input type="file" accept=".csv" className="hidden" onChange={importCSV} />
           </label>
@@ -859,10 +857,10 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
 
       {/* Active Positions */}
       {activeTab === "active" && (
-        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-x-auto">
+        <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[800px]">
             <thead>
-              <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs">
+              <tr className="border-b border-line text-muted text-xs">
                 <th className="text-left px-4 py-3">Symbol</th>
                 <th className="text-right px-4 py-3">Shares</th>
                 <th className="text-right px-4 py-3">Avg Cost</th>
@@ -875,31 +873,31 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={8} className="px-4 py-6 text-center text-zinc-400 dark:text-zinc-500">Fetching live prices...</td></tr>
+                <tr><td colSpan={8} className="px-4 py-6 text-center text-subtle">Fetching live prices...</td></tr>
               )}
               {!loading && searchedActive.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">{q ? `No results for "${searchQuery}".` : `No active positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}. Add transactions to get started.`}</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No active positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}. Add transactions to get started.`}</td></tr>
               )}
               {!loading && searchedActive.map((p) => (
-                <tr key={p.symbol} onClick={() => openChart(p)} className="border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30 cursor-pointer">
+                <tr key={p.symbol} onClick={() => openChart(p)} className="border-b border-line hover:bg-surface-2 cursor-pointer">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5">
                       <p className="font-medium">{p.symbol}</p>
-                      <span className="text-zinc-300 dark:text-zinc-600 text-xs">↗</span>
+                      <span className="text-subtle/60 text-xs">↗</span>
                     </div>
-                    <p className="text-xs text-zinc-400 dark:text-zinc-500">{p.stockName}</p>
+                    <p className="text-xs text-subtle">{p.stockName}</p>
                   </td>
                   <td className="px-4 py-3 text-right font-mono">{p.shares.toFixed(p.shares % 1 === 0 ? 0 : 2)}</td>
                   <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.avgCost)}</td>
                   <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.currentPrice)}</td>
                   <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.marketValue)}</td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.capitalGain >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                  <td className={`px-4 py-3 text-right font-mono ${p.capitalGain >= 0 ? "text-pos" : "text-neg"}`}>
                     {cSym}{fmt2(p.capitalGain)}
                   </td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.realizedPL === 0 ? "text-zinc-400 dark:text-zinc-600" : p.realizedPL > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                  <td className={`px-4 py-3 text-right font-mono ${p.realizedPL === 0 ? "text-subtle" : p.realizedPL > 0 ? "text-pos" : "text-neg"}`}>
                     {p.realizedPL === 0 ? "—" : `${cSym}${fmt2(p.realizedPL)}`}
                   </td>
-                  <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                  <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-pos" : "text-neg"}`}>
                     {fmtPct(p.totalPct)}
                   </td>
                 </tr>
@@ -911,15 +909,15 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                 const totCost = searchedActive.reduce((s, p) => s + p.avgCost * p.shares, 0);
                 const blendedPct = totCost > 0 ? (totCapGain / totCost) * 100 : 0;
                 return (
-                  <tr className="border-t-2 border-gray-300 dark:border-zinc-700 bg-gray-100 dark:bg-zinc-800/50 font-semibold">
-                    <td className="px-4 py-3 text-zinc-600 dark:text-zinc-300">TOTAL</td>
+                  <tr className="border-t-2 border-line-strong bg-surface-2/50 font-semibold">
+                    <td className="px-4 py-3 text-muted">TOTAL</td>
                     <td colSpan={3} />
                     <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totMktVal)}</td>
                     <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totCapGain)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${totRealized === 0 ? "text-zinc-400 dark:text-zinc-600" : totRealized > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                    <td className={`px-4 py-3 text-right font-mono ${totRealized === 0 ? "text-subtle" : totRealized > 0 ? "text-pos" : "text-neg"}`}>
                       {totRealized === 0 ? "—" : `${cSym}${fmt2(totRealized)}`}
                     </td>
-                    <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                    <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-pos" : "text-neg"}`}>
                       {fmtPct(blendedPct)}
                     </td>
                   </tr>
@@ -932,10 +930,10 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
 
       {/* Closed Positions */}
       {activeTab === "closed" && (
-        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-x-auto">
+        <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[600px]">
             <thead>
-              <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs">
+              <tr className="border-b border-line text-muted text-xs">
                 <th className="text-left px-4 py-3">Symbol</th>
                 <th className="text-right px-4 py-3">Invested</th>
                 <th className="text-right px-4 py-3">Realized P/L</th>
@@ -946,23 +944,23 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </thead>
             <tbody>
               {searchedClosed.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">{q ? `No results for "${searchQuery}".` : `No closed positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}.`}</td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No closed positions${marketFilter !== "all" ? ` in ${marketFilter}` : ""}.`}</td></tr>
               ) : (<>
                 {searchedClosed.map((p) => (
-                  <tr key={p.symbol} className="border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30">
+                  <tr key={p.symbol} className="border-b border-line hover:bg-surface-2">
                     <td className="px-4 py-3">
                       <p className="font-medium">{p.symbol}</p>
-                      <p className="text-xs text-zinc-400 dark:text-zinc-500">{p.stockName}</p>
+                      <p className="text-xs text-subtle">{p.stockName}</p>
                     </td>
                     <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.totalInvested)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.realizedPL >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                    <td className={`px-4 py-3 text-right font-mono ${p.realizedPL >= 0 ? "text-pos" : "text-neg"}`}>
                       {cSym}{fmt2(p.realizedPL)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono text-emerald-600 dark:text-emerald-400">{cSym}{fmt2(p.totalDividends)}</td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.totalReturn >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                    <td className="px-4 py-3 text-right font-mono text-pos">{cSym}{fmt2(p.totalDividends)}</td>
+                    <td className={`px-4 py-3 text-right font-mono ${p.totalReturn >= 0 ? "text-pos" : "text-neg"}`}>
                       {cSym}{fmt2(p.totalReturn)}
                     </td>
-                    <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                    <td className={`px-4 py-3 text-right font-mono ${p.totalPct >= 0 ? "text-pos" : "text-neg"}`}>
                       {fmtPct(p.totalPct)}
                     </td>
                   </tr>
@@ -974,17 +972,17 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   const totReturn   = searchedClosed.reduce((s, p) => s + p.totalReturn, 0);
                   const blendedPct  = totInvested > 0 ? (totRealized / totInvested) * 100 : 0;
                   return (
-                    <tr className="border-t-2 border-gray-300 dark:border-zinc-700 bg-gray-100 dark:bg-zinc-800/50 font-semibold">
-                      <td className="px-4 py-3 text-zinc-600 dark:text-zinc-300">TOTAL</td>
+                    <tr className="border-t-2 border-line-strong bg-surface-2/50 font-semibold">
+                      <td className="px-4 py-3 text-muted">TOTAL</td>
                       <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totInvested)}</td>
-                      <td className={`px-4 py-3 text-right font-mono ${totRealized >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                      <td className={`px-4 py-3 text-right font-mono ${totRealized >= 0 ? "text-pos" : "text-neg"}`}>
                         {cSym}{fmt2(totRealized)}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-emerald-600 dark:text-emerald-400">{cSym}{fmt2(totDivs)}</td>
-                      <td className={`px-4 py-3 text-right font-mono ${totReturn >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                      <td className="px-4 py-3 text-right font-mono text-pos">{cSym}{fmt2(totDivs)}</td>
+                      <td className={`px-4 py-3 text-right font-mono ${totReturn >= 0 ? "text-pos" : "text-neg"}`}>
                         {cSym}{fmt2(totReturn)}
                       </td>
-                      <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-500 dark:text-red-400"}`}>
+                      <td className={`px-4 py-3 text-right font-mono ${blendedPct >= 0 ? "text-pos" : "text-neg"}`}>
                         {fmtPct(blendedPct)}
                       </td>
                     </tr>
@@ -998,10 +996,10 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
 
       {/* Transactions */}
       {activeTab === "transactions" && (
-        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-x-auto">
+        <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[700px]">
             <thead>
-              <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs">
+              <tr className="border-b border-line text-muted text-xs">
                 <th className="text-left px-4 py-3">Date</th>
                 <th className="text-left px-4 py-3">Ticker</th>
                 <th className="text-left px-4 py-3">Type</th>
@@ -1013,17 +1011,17 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </thead>
             <tbody>
               {searchedTransactions.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">{q ? `No results for "${searchQuery}".` : `No transactions${marketFilter !== "all" ? ` in ${marketFilter}` : ""} yet.`}</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-subtle">{q ? `No results for "${searchQuery}".` : `No transactions${marketFilter !== "all" ? ` in ${marketFilter}` : ""} yet.`}</td></tr>
               ) : [...searchedTransactions].reverse().map((tx) => (
-                <tr key={tx.id} className="border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30">
-                  <td className="px-4 py-3 text-zinc-500 dark:text-zinc-400">{tx.date}</td>
+                <tr key={tx.id} className="border-b border-line hover:bg-surface-2">
+                  <td className="px-4 py-3 text-muted">{tx.date}</td>
                   <td className="px-4 py-3 font-medium">{normalizeTicker(tx.ticker)}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                      tx.type === "Buy" ? "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400" :
-                      tx.type === "Sell" ? "bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-400" :
-                      tx.type === "Dividend" ? "bg-yellow-100 dark:bg-yellow-900/50 text-yellow-700 dark:text-yellow-400" :
-                      "bg-gray-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300"
+                      tx.type === "Buy" ? "bg-pos-soft text-pos" :
+                      tx.type === "Sell" ? "bg-neg-soft text-neg" :
+                      tx.type === "Dividend" ? "bg-warn-soft text-warn" :
+"bg-surface-3 text-muted"
                     }`}>{tx.type}</span>
                   </td>
                   <td className="px-4 py-3 text-right font-mono">{tx.shares}</td>
@@ -1032,9 +1030,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button onClick={() => { startEditTx(tx); setActiveTab("transactions"); }}
-                        className="text-zinc-400 dark:text-zinc-600 hover:text-blue-500 dark:hover:text-blue-400 text-xs">✎</button>
+                        className="text-subtle hover:text-accent text-xs">✎</button>
                       <button onClick={() => removeTransaction(tx.id)}
-                        className="text-zinc-400 dark:text-zinc-600 hover:text-red-500 dark:hover:text-red-400 text-xs">✕</button>
+                        className="text-subtle hover:text-neg text-xs">✕</button>
                     </div>
                   </td>
                 </tr>
@@ -1053,29 +1051,29 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
         onClick={() => setChartPos(null)}
       >
         <div
-          className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl p-5 shadow-2xl"
+          className="bg-surface border border-line rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl p-5 shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between mb-4">
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-xl font-bold">{chartPos.symbol}</h2>
-                <span className={`text-sm font-medium ${(changes[chartPos.symbol] ?? 0) >= 0 ? "text-emerald-500" : "text-red-400"}`}>
+                <span className={`text-sm font-medium ${(changes[chartPos.symbol] ?? 0) >= 0 ? "text-pos" : "text-neg"}`}>
                   {fmtPct(changes[chartPos.symbol] ?? 0)} today
                 </span>
               </div>
-              {chartPos.stockName && <p className="text-xs text-zinc-400 mt-0.5">{chartPos.stockName}</p>}
+              {chartPos.stockName && <p className="text-xs text-subtle mt-0.5">{chartPos.stockName}</p>}
               <p className="text-2xl font-semibold mt-1">
                 {chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(chartPos.currentPrice)}
               </p>
             </div>
-            <button onClick={() => setChartPos(null)} className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 text-lg leading-none">✕</button>
+            <button onClick={() => setChartPos(null)} className="text-subtle hover:text-fg p-1 text-lg leading-none">✕</button>
           </div>
 
           {chartLoading ? (
-            <div className="h-48 flex items-center justify-center text-zinc-400 text-sm">Loading chart...</div>
+            <div className="h-48 flex items-center justify-center text-subtle text-sm">Loading chart...</div>
           ) : chartPoints.length === 0 ? (
-            <div className="h-48 flex items-center justify-center text-zinc-400 text-sm">No chart data available</div>
+            <div className="h-48 flex items-center justify-center text-subtle text-sm">No chart data available</div>
           ) : (() => {
             const cur = chartPos.currency === "TWD" ? "NT$" : "$";
             const allValues = chartPoints.map((p) => p.close).concat(chartPos.avgCost);
@@ -1083,10 +1081,10 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             const maxVal = Math.max(...allValues) * 1.02;
             return (
               <>
-                <p className="text-xs text-zinc-400 mb-2">6-month price chart</p>
+                <p className="text-xs text-subtle mb-2">6-month price chart</p>
                 <ResponsiveContainer width="100%" height={200}>
                   <LineChart data={chartPoints}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-700" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
                     <XAxis dataKey="date" tick={{ fill: "#71717a", fontSize: 10 }} tickFormatter={(d) => d.slice(5)} interval="preserveStartEnd" />
                     <YAxis
                       tick={{ fill: "#71717a", fontSize: 10 }}
@@ -1113,18 +1111,18 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             );
           })()}
 
-          <div className="mt-4 grid grid-cols-3 gap-3 pt-3 border-t border-gray-100 dark:border-zinc-800">
+          <div className="mt-4 grid grid-cols-3 gap-3 pt-3 border-t border-line">
             <div className="text-center">
-              <p className="text-xs text-zinc-400">Avg Cost</p>
+              <p className="text-xs text-subtle">Avg Cost</p>
               <p className="text-sm font-semibold mt-0.5">{chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(chartPos.avgCost)}</p>
             </div>
             <div className="text-center">
-              <p className="text-xs text-zinc-400">Shares</p>
+              <p className="text-xs text-subtle">Shares</p>
               <p className="text-sm font-semibold mt-0.5">{chartPos.shares.toFixed(chartPos.shares % 1 === 0 ? 0 : 2)}</p>
             </div>
             <div className="text-center">
-              <p className="text-xs text-zinc-400">Cap Gain</p>
-              <p className={`text-sm font-semibold mt-0.5 ${chartPos.capitalGain >= 0 ? "text-emerald-500" : "text-red-400"}`}>
+              <p className="text-xs text-subtle">Cap Gain</p>
+              <p className={`text-sm font-semibold mt-0.5 ${chartPos.capitalGain >= 0 ? "text-pos" : "text-neg"}`}>
                 {chartPos.capitalGain >= 0 ? "+" : ""}{chartPos.currency === "TWD" ? "NT$" : "$"}{fmt2(Math.abs(chartPos.capitalGain))}
               </p>
             </div>

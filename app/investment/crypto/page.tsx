@@ -7,6 +7,7 @@ import { OkxBill, billLabel, externalBills, STABLE_CCYS } from "@/lib/okxBills";
 import { priceAt, cryptoTicker } from "@/lib/performance";
 import type { PriceSeries } from "@/lib/yahooFinance";
 import KPICard from "@/components/ui/KPICard";
+import Icon from "@/components/ui/Icon";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
 import {
   BarChart, Bar, Cell, CartesianGrid, XAxis, YAxis, Tooltip,
@@ -14,11 +15,11 @@ import {
 } from "recharts";
 
 const COIN_COLORS = [
-  "#f59e0b", "#6366f1", "#10b981", "#f43f5e", "#22d3ee",
-  "#8b5cf6", "#fb923c", "#14b8a6", "#a78bfa", "#e879f9",
+"#f59e0b", "#6366f1", "#10b981", "#f43f5e", "#22d3ee",
+"#8b5cf6", "#fb923c", "#14b8a6", "#a78bfa", "#e879f9",
 ];
 
-const INPUT = "w-full bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100";
+const INPUT = "input";
 
 const fmt = (n: number) =>
   `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -103,7 +104,6 @@ export default function CryptoPage() {
   const [transactions, setTransactions] = useState<CryptoTransaction[]>([]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [tickers, setTickers] = useState<Record<string, OkxTickerData>>({});
-  const [activeTab, setActiveTab] = useState<"holdings" | "transactions">("holdings");
 
   const [okxKey, setOkxKey] = useState("");
   const [okxSecret, setOkxSecret] = useState("");
@@ -396,40 +396,34 @@ export default function CryptoPage() {
   ).sort((a, b) => a.first - b.first);
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-  function remove(id: string) {
-    const updated = transactions.filter((t) => t.id !== id);
-    setTransactions(updated);
-    saveCryptoTransactions(updated);
-  }
-
   const okxConnected = !!(okxKey && okxSecret && okxPassphrase);
 
   return (
     <>
-      <div className="p-4 sm:p-8 max-w-5xl mx-auto">
+      <div className="page max-w-6xl">
 
         {/* Header */}
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">Crypto</h1>
+            <h1 className="page-title">Crypto</h1>
             {okxConnected && (
-              <span className="flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400">
-                <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${syncing ? "animate-pulse" : ""}`} />
+              <span className="flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full bg-pos-soft text-pos">
+                <span className={`w-1.5 h-1.5 rounded-full bg-pos ${syncing ? "animate-pulse" : ""}`} />
                 {syncing ? "Syncing…" : "OKX Live"}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            {lastSynced && <span className="text-xs text-zinc-400 dark:text-zinc-500">Updated {lastSynced}</span>}
+            {lastSynced && <span className="text-xs text-subtle">Updated {lastSynced}</span>}
             {okxConnected && (
               <button onClick={syncOkxBalances} disabled={syncing}
-                className="text-xs px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium">
+                className="text-xs px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-medium">
                 ↻ Refresh
               </button>
             )}
           </div>
         </div>
-        <p className="text-zinc-500 dark:text-zinc-400 text-sm mb-6">
+        <p className="page-sub mb-6 sm:mb-8">
           Live balances via OKX. Import trades for P&amp;L tracking.
         </p>
 
@@ -466,24 +460,24 @@ export default function CryptoPage() {
               const tk = tickers[d.name];
               const chg = tk?.change24h ?? 0;
               return (
-                <div key={d.name} className="flex-shrink-0 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl px-4 py-3 min-w-[148px]">
+                <div key={d.name} className="flex-shrink-0 card px-4 py-3 min-w-[148px]">
                   <div className="flex items-center justify-between mb-1.5">
                     <div className="flex items-center gap-1.5">
                       <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COIN_COLORS[i % COIN_COLORS.length] }} />
-                      <span className="font-bold text-sm text-zinc-800 dark:text-zinc-200">{d.name}</span>
+                      <span className="font-bold text-sm text-fg">{d.name}</span>
                     </div>
                     <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${
-                      chg > 0 ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400" :
-                      chg < 0 ? "bg-red-100 dark:bg-red-900/40 text-red-500 dark:text-red-400" :
-                      "bg-gray-100 dark:bg-zinc-800 text-zinc-500"
+                      chg > 0 ? "bg-pos-soft text-pos" :
+                      chg < 0 ? "bg-neg-soft text-neg" :
+"bg-surface-2 text-muted"
                     }`}>
                       {chg >= 0 ? "+" : ""}{chg.toFixed(2)}%
                     </span>
                   </div>
-                  <p className="text-base font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                  <p className="text-base font-mono font-semibold text-fg">
                     {tk ? fmt(tk.price) : "—"}
                   </p>
-                  <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
+                  <p className="text-xs text-subtle mt-0.5">
                     {fmt(d.value)} · {totalPieValue > 0 ? ((d.value / totalPieValue) * 100).toFixed(1) : 0}%
                   </p>
                 </div>
@@ -496,8 +490,8 @@ export default function CryptoPage() {
         {pieData.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
             {/* Donut Pie */}
-            <div className="md:col-span-2 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4 flex flex-col">
-              <p className="text-sm font-medium mb-2 text-zinc-600 dark:text-zinc-300">Allocation</p>
+            <div className="md:col-span-2 card p-4 flex flex-col">
+              <p className="text-sm font-medium mb-2 text-muted">Allocation</p>
               <div className="flex-1 flex flex-col items-center justify-center">
                 <ResponsiveContainer width="100%" height={200}>
                   <PieChart>
@@ -524,8 +518,8 @@ export default function CryptoPage() {
                   {pieData.map((d, i) => (
                     <div key={d.name} className="flex items-center gap-1.5 text-xs">
                       <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: COIN_COLORS[i % COIN_COLORS.length] }} />
-                      <span className="text-zinc-600 dark:text-zinc-400">{d.name}</span>
-                      <span className="text-zinc-400 dark:text-zinc-500">
+                      <span className="text-muted">{d.name}</span>
+                      <span className="text-subtle">
                         {totalPieValue > 0 ? ((d.value / totalPieValue) * 100).toFixed(1) : 0}%
                       </span>
                     </div>
@@ -535,11 +529,11 @@ export default function CryptoPage() {
             </div>
 
             {/* Bar Chart */}
-            <div className="md:col-span-3 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl p-4">
-              <p className="text-sm font-medium mb-3 text-zinc-600 dark:text-zinc-300">Holdings by Value</p>
+            <div className="md:col-span-3 card p-4">
+              <p className="text-sm font-medium mb-3 text-muted">Holdings by Value</p>
               <ResponsiveContainer width="100%" height={Math.max(180, pieData.length * 36)}>
                 <BarChart data={pieData} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="dark:stroke-zinc-700" horizontal={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" horizontal={false} />
                   <XAxis type="number" tick={{ fill: "#71717a", fontSize: 11 }}
                     tickFormatter={(v) => v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v}`} />
                   <YAxis type="category" dataKey="name" width={52} tick={{ fill: "#71717a", fontSize: 11 }} />
@@ -554,75 +548,75 @@ export default function CryptoPage() {
         )}
 
         {/* OKX Account Panel */}
-        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl mb-6 overflow-hidden">
+        <div className="card mb-6 overflow-hidden">
           <button
             onClick={() => setShowOkxPanel(!showOkxPanel)}
-            className="w-full flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors"
+            className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
           >
             <div className="flex items-center gap-2">
               <span className="font-semibold text-sm">OKX Account</span>
               {okxConnected && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-pos-soft text-pos">
                   Connected
                 </span>
               )}
               {okxValued && (
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">— {fmt(okxTotalUSD)} total</span>
+                <span className="text-xs text-muted">— {fmt(okxTotalUSD)} total</span>
               )}
             </div>
-            <span className="text-zinc-400 text-xs">{showOkxPanel ? "▲" : "▼"}</span>
+            <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showOkxPanel ? "rotate-180" : ""}`} />
           </button>
 
           {showOkxPanel && (
-            <div className="px-5 pb-5 border-t border-gray-100 dark:border-zinc-800 pt-4">
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+            <div className="px-5 pb-5 border-t border-line pt-4">
+              <p className="text-xs text-muted mb-3">
                 Credentials stored locally. Create a read-only key at{" "}
                 <a href="https://app.okx.com/en-us/account/my-api" target="_blank" rel="noopener noreferrer"
-                  className="text-blue-500 hover:underline">
+                  className="text-accent hover:underline">
                   OKX → Account → API
                 </a>.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                 <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">API Key</label>
+                  <label className="text-xs text-muted mb-1 block">API Key</label>
                   <input type="text" value={okxKey} onChange={(e) => setOkxKey(e.target.value)} placeholder="API Key" className={INPUT} />
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Secret Key</label>
+                  <label className="text-xs text-muted mb-1 block">Secret Key</label>
                   <input type="password" value={okxSecret} onChange={(e) => setOkxSecret(e.target.value)} placeholder="Secret Key" className={INPUT} />
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Passphrase</label>
+                  <label className="text-xs text-muted mb-1 block">Passphrase</label>
                   <input type="password" value={okxPassphrase} onChange={(e) => setOkxPassphrase(e.target.value)} placeholder="Passphrase" className={INPUT} />
                 </div>
               </div>
               <div className="flex gap-2 flex-wrap">
                 <button onClick={saveOkxCredentials}
-                  className="bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 px-3 py-2 rounded-lg text-xs font-medium">
+                  className="btn-secondary btn-sm">
                   Save Credentials
                 </button>
                 <button onClick={syncOkxBalances} disabled={syncing}
-                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-medium">
+                  className="btn-primary btn-sm">
                   {syncing ? "Syncing…" : "Sync Balances"}
                 </button>
                 <button onClick={importOkxTrades} disabled={importing}
-                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-medium">
+                  className="btn-primary btn-sm">
                   {importing ? "Importing…" : "Import All Trades"}
                 </button>
                 <button onClick={loadAccountHistory} disabled={loadingBills}
-                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-medium">
+                  className="btn-primary btn-sm">
                   {loadingBills ? "Loading history… (about 1s per 100 records)" : "Load Account History"}
                 </button>
               </div>
 
               {billSummary.length > 0 && (
                 <div className="mt-4 overflow-x-auto">
-                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+                  <p className="text-xs font-medium text-muted mb-2">
                     Funding account history — {bills.length} records, {day(bills[0].ts)} → {day(bills[bills.length - 1].ts)}
                   </p>
                   <table className="w-full text-sm min-w-[480px]">
                     <thead>
-                      <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs">
+                      <tr className="border-b border-line text-muted text-xs">
                         <th className="text-left px-3 py-2">Type</th>
                         <th className="text-left px-3 py-2">Coin</th>
                         <th className="text-right px-3 py-2">Count</th>
@@ -633,13 +627,13 @@ export default function CryptoPage() {
                     </thead>
                     <tbody>
                       {billSummary.map((r) => (
-                        <tr key={`${r.label}|${r.ccy}`} className="border-b border-gray-100 dark:border-zinc-800/50">
+                        <tr key={`${r.label}|${r.ccy}`} className="border-b border-line">
                           <td className="px-3 py-2">{r.label}</td>
                           <td className="px-3 py-2 font-medium">{r.ccy}</td>
                           <td className="px-3 py-2 text-right font-mono">{r.count}</td>
                           <td className="px-3 py-2 text-right font-mono">{r.net >= 0 ? "+" : "−"}{fmtAmt(Math.abs(r.net))}</td>
-                          <td className="px-3 py-2 text-xs text-zinc-500">{day(r.first)}</td>
-                          <td className="px-3 py-2 text-xs text-zinc-500">{day(r.last)}</td>
+                          <td className="px-3 py-2 text-xs text-muted">{day(r.first)}</td>
+                          <td className="px-3 py-2 text-xs text-muted">{day(r.last)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -650,10 +644,10 @@ export default function CryptoPage() {
               {/* Live balances table */}
               {okxValued && Object.keys(okxValued).length > 0 && (
                 <div className="mt-4 overflow-x-auto">
-                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">Live Balances</p>
+                  <p className="text-xs font-medium text-muted mb-2">Live Balances</p>
                   <table className="w-full text-sm min-w-[400px]">
                     <thead>
-                      <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
+                      <tr className="border-b border-line text-muted">
                         <th className="text-left px-2 py-2">Coin</th>
                         <th className="text-right px-2 py-2">Trading</th>
                         <th className="text-right px-2 py-2">Funding</th>
@@ -668,17 +662,17 @@ export default function CryptoPage() {
                           const tk = tickers[ccy];
                           const chg = tk?.change24h ?? 0;
                           return (
-                            <tr key={ccy} className="border-b border-gray-100 dark:border-zinc-800/50">
+                            <tr key={ccy} className="border-b border-line">
                               <td className="px-2 py-2 font-medium">{ccy}</td>
-                              <td className="px-2 py-2 text-right font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                              <td className="px-2 py-2 text-right font-mono text-xs text-muted">
                                 {bal.trading > 0 ? fmtAmt(bal.trading) : "—"}
                               </td>
-                              <td className="px-2 py-2 text-right font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                              <td className="px-2 py-2 text-right font-mono text-xs text-muted">
                                 {bal.funding > 0 ? fmtAmt(bal.funding) : "—"}
                               </td>
                               <td className={`px-2 py-2 text-right text-xs font-medium ${
-                                chg > 0 ? "text-emerald-600 dark:text-emerald-400" :
-                                chg < 0 ? "text-red-500 dark:text-red-400" : "text-zinc-400"
+                                chg > 0 ? "text-pos" :
+                                chg < 0 ? "text-neg" : "text-subtle"
                               }`}>
                                 {tk ? fmtPct(chg) : "—"}
                               </td>
@@ -688,19 +682,19 @@ export default function CryptoPage() {
                             </tr>
                           );
                         })}
-                      <tr className="border-t border-gray-200 dark:border-zinc-800">
-                        <td colSpan={3} className="px-2 py-2 text-right text-xs text-zinc-500 dark:text-zinc-400">
+                      <tr className="border-t border-line">
+                        <td colSpan={3} className="px-2 py-2 text-right text-xs text-muted">
                           24h Portfolio Change
                         </td>
                         <td className={`px-2 py-2 text-right text-xs font-semibold ${
-                          dayGain > 0 ? "text-emerald-600 dark:text-emerald-400" :
-                          dayGain < 0 ? "text-red-500 dark:text-red-400" : "text-zinc-400"
+                          dayGain > 0 ? "text-pos" :
+                          dayGain < 0 ? "text-neg" : "text-subtle"
                         }`}>
                           {dayGain !== 0 ? fmtPct(dayPct) : "—"}
                         </td>
                         <td className={`px-2 py-2 text-right font-mono font-semibold ${
-                          dayGain > 0 ? "text-emerald-600 dark:text-emerald-400" :
-                          dayGain < 0 ? "text-red-500 dark:text-red-400" : ""
+                          dayGain > 0 ? "text-pos" :
+                          dayGain < 0 ? "text-neg" : ""
                         }`}>
                           {dayGain !== 0 ? `${dayGain >= 0 ? "+" : ""}${fmt(dayGain)}` : fmt(okxTotalUSD)}
                         </td>
@@ -712,143 +706,6 @@ export default function CryptoPage() {
             </div>
           )}
         </div>
-
-        {/* Holdings / Transactions */}
-        {(holdings.length > 0 || transactions.length > 0) && (
-          <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-x-auto">
-            <div className="flex border-b border-gray-200 dark:border-zinc-800 px-4">
-              {(["holdings", "transactions"] as const).map((tab) => (
-                <button key={tab} onClick={() => setActiveTab(tab)}
-                  className={`px-3 py-3 text-sm capitalize transition-colors border-b-2 -mb-px ${
-                    activeTab === tab
-                      ? "border-blue-600 text-blue-600 dark:text-blue-400 font-medium"
-                      : "border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-                  }`}>
-                  {tab}
-                  {tab === "transactions" && transactions.length > 0 && (
-                    <span className="ml-1.5 text-xs bg-gray-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 px-1.5 py-0.5 rounded-full">
-                      {transactions.length}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            {/* Holdings Tab */}
-            {activeTab === "holdings" && (
-              <table className="w-full text-sm min-w-[700px]">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
-                    <th className="text-left px-4 py-3">Coin</th>
-                    <th className="text-right px-4 py-3">Amount</th>
-                    <th className="text-right px-4 py-3">Avg Cost</th>
-                    <th className="text-right px-4 py-3">Price</th>
-                    <th className="text-right px-4 py-3">24h</th>
-                    <th className="text-right px-4 py-3">Value</th>
-                    <th className="text-right px-4 py-3">P&L</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {holdings.map((h) => {
-                    const tk = tickers[h.symbol];
-                    const chg = tk?.change24h ?? 0;
-                    const alloc = totalPieValue > 0 ? (h.marketValue / totalPieValue) * 100 : 0;
-                    return (
-                      <tr key={h.symbol} className="border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-zinc-800 dark:text-zinc-200">{h.symbol}</p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <div className="h-1 rounded-full bg-gray-100 dark:bg-zinc-800 w-16 overflow-hidden">
-                              <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.min(alloc, 100)}%` }} />
-                            </div>
-                            <span className="text-xs text-zinc-400 dark:text-zinc-500">{alloc.toFixed(1)}%</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-700 dark:text-zinc-300 text-xs">
-                          {fmtAmt(h.amount)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-500 dark:text-zinc-400 text-xs">
-                          {h.price > 0 ? fmt(h.avgCost) : "—"}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-700 dark:text-zinc-300">
-                          {h.price > 0 ? fmt(h.price) : "—"}
-                        </td>
-                        <td className={`px-4 py-3 text-right text-xs font-medium ${
-                          chg > 0 ? "text-emerald-600 dark:text-emerald-400" :
-                          chg < 0 ? "text-red-500 dark:text-red-400" : "text-zinc-400"
-                        }`}>
-                          {tk ? fmtPct(chg) : "—"}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-800 dark:text-zinc-200 font-medium">
-                          {h.price > 0 ? fmt(h.marketValue) : "—"}
-                        </td>
-                        <td className={`px-4 py-3 text-right font-mono text-xs ${
-                          h.capitalGain > 0 ? "text-emerald-600 dark:text-emerald-400" :
-                          h.capitalGain < 0 ? "text-red-500 dark:text-red-400" : "text-zinc-400"
-                        }`}>
-                          {h.price > 0 ? (
-                            <>
-                              <p>{h.capitalGain >= 0 ? "+" : ""}{fmt(h.capitalGain)}</p>
-                              <p>{h.totalPct >= 0 ? "+" : ""}{h.totalPct.toFixed(1)}%</p>
-                            </>
-                          ) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-
-            {/* Transactions Tab */}
-            {activeTab === "transactions" && (
-              <table className="w-full text-sm min-w-[640px]">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
-                    <th className="text-left px-4 py-3">Date</th>
-                    <th className="text-left px-4 py-3">Type</th>
-                    <th className="text-left px-4 py-3">Coin</th>
-                    <th className="text-right px-4 py-3">Amount</th>
-                    <th className="text-right px-4 py-3">Price</th>
-                    <th className="text-right px-4 py-3">Fee</th>
-                    <th className="px-4 py-3"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.slice().sort((a, b) => b.date.localeCompare(a.date)).map((tx) => (
-                    <tr key={tx.id} className="border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30">
-                      <td className="px-4 py-3 text-zinc-600 dark:text-zinc-300 whitespace-nowrap text-xs">
-                        {tx.date}
-                        {tx.id.startsWith("okx-") && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400">OKX</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                          tx.type === "Buy" || tx.type === "Receive"
-                            ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400"
-                            : "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400"
-                        }`}>{tx.type}</span>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-zinc-800 dark:text-zinc-200">{tx.symbol}</td>
-                      <td className="px-4 py-3 text-right font-mono text-zinc-700 dark:text-zinc-300 text-xs">
-                        {fmtAmt(tx.amount)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-zinc-600 dark:text-zinc-300 text-xs">{fmt(tx.priceUSD)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-zinc-400 dark:text-zinc-500 text-xs">
-                        {tx.fee > 0 ? fmt(tx.fee) : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button onClick={() => remove(tx.id)}
-                          className="text-zinc-400 hover:text-red-500 dark:hover:text-red-400 text-xs">✕</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
       </div>
       <ToastContainer toasts={toasts} dismiss={dismiss} />
     </>

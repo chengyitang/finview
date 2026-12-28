@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayout } from "@/components/layout/LayoutContext";
+import Icon, { IconName } from "@/components/ui/Icon";
 
 interface Props {
   label: string;
@@ -8,29 +9,29 @@ interface Props {
   sub?: string;
   positive?: boolean;
   negative?: boolean;
+  icon?: IconName;
 }
 
-export default function KPICard({ label, value, sub, positive, negative }: Props) {
+export default function KPICard({ label, value, sub, positive, negative, icon }: Props) {
   const { hideValues } = useLayout();
-  const displayValue = hideValues ? "••••" : value;
-  const valueColor = positive
-    ? "text-emerald-500 dark:text-emerald-400"
-    : negative
-    ? "text-red-500 dark:text-red-400"
-    : "text-zinc-900 dark:text-white";
+  const displayValue = hideValues ? "••••••" : value;
+  const valueColor = positive ? "text-pos" : negative ? "text-neg" : "text-fg";
   const textSize =
-    displayValue.length > 11 ? "text-base" :
-    displayValue.length > 7  ? "text-lg"   :
-    "text-2xl";
+    displayValue.length > 13 ? "text-lg sm:text-xl" :
+    displayValue.length > 9 ? "text-xl sm:text-2xl" :
+    "text-2xl sm:text-[1.75rem]";
 
   return (
-    <div className="bg-gray-100 dark:bg-zinc-800 rounded-xl px-5 py-4 border border-gray-200 dark:border-zinc-700">
-      <p className="text-xs text-zinc-500 dark:text-zinc-400 uppercase tracking-wide mb-1">{label}</p>
-      <p className={`${textSize} font-semibold tabular-nums leading-tight ${hideValues ? "text-zinc-300 dark:text-zinc-600" : valueColor}`}>
+    <div className="card relative overflow-hidden px-4 py-4 sm:px-5 sm:py-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="kicker truncate">{label}</p>
+        {icon && <Icon name={icon} className="w-4 h-4 shrink-0 text-subtle" />}
+      </div>
+      <p className={`mt-2 ${textSize} font-semibold tracking-tight tabular-nums leading-none ${hideValues ? "text-subtle" : valueColor}`}>
         {displayValue}
       </p>
       {sub && (
-        <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">
+        <p className="mt-2 text-xs text-subtle leading-snug line-clamp-2">
           {hideValues ? "——" : sub}
         </p>
       )}

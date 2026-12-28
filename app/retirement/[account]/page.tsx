@@ -5,9 +5,10 @@ import { useParams } from "next/navigation";
 import { RetirementAccount } from "@/types";
 import { loadRetirement, saveRetirement } from "@/lib/storage";
 import KPICard from "@/components/ui/KPICard";
+import Icon from "@/components/ui/Icon";
 
 const ACCOUNT_META: Record<string, { label: string; type: RetirementAccount["type"]; limit2025: number }> = {
-  "401k": { label: "401(k)", type: "401k", limit2025: 23500 },
+"401k": { label: "401(k)", type: "401k", limit2025: 23500 },
   hsa: { label: "HSA", type: "HSA", limit2025: 4300 },
   ira: { label: "IRA / Roth IRA", type: "IRA", limit2025: 7000 },
 };
@@ -16,7 +17,7 @@ const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct"
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
 
-const INPUT = "w-full bg-gray-100 dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100";
+const INPUT = "input";
 
 const EMPTY_FORM = {
   year: CURRENT_YEAR,
@@ -124,9 +125,9 @@ export default function RetirementPage() {
   );
 
   return (
-    <div className="p-4 sm:p-8 max-w-4xl mx-auto">
-      <h1 className="text-2xl font-bold mb-1">{meta.label}</h1>
-      <p className="text-zinc-500 dark:text-zinc-400 text-sm mb-6">
+    <div className="page max-w-5xl">
+      <h1 className="page-title">{meta.label}</h1>
+      <p className="page-sub mb-6 sm:mb-8">
         2025 contribution limit: {fmt(meta.limit2025)}
       </p>
 
@@ -136,39 +137,39 @@ export default function RetirementPage() {
         <KPICard label="This Month" value={thisMonthEntry ? fmt(thisMonthEntry.contributions) : "—"} />
       </div>
 
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl mb-6 overflow-hidden">
+      <div className="card mb-6 overflow-hidden">
         <button
           onClick={() => {
             if (showForm && editingId) { cancelEdit(); } else { setShowForm(!showForm); }
           }}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition-colors"
+          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
         >
           <span className="font-semibold text-sm">{editingId ? "Edit Entry" : "Add Entry"}</span>
-          <span className="text-zinc-400 text-xs">{showForm ? "▲" : "▼"}</span>
+          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
         </button>
         {showForm && (
-          <div className="px-5 pb-5 border-t border-gray-100 dark:border-zinc-800 pt-4">
+          <div className="px-5 pb-5 border-t border-line pt-4">
             <div className="flex items-center gap-3 mb-4">
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">Mode:</span>
+              <span className="text-xs text-muted">Mode:</span>
               <button
                 onClick={() => setForm((f) => ({ ...f, isMonthly: true }))}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${form.isMonthly ? "bg-blue-600 text-white" : "bg-gray-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-700"}`}
+                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${form.isMonthly ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted hover:bg-surface-3"}`}
               >Monthly</button>
               <button
                 onClick={() => setForm((f) => ({ ...f, isMonthly: false }))}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${!form.isMonthly ? "bg-blue-600 text-white" : "bg-gray-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-gray-200 dark:hover:bg-zinc-700"}`}
+                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${!form.isMonthly ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted hover:bg-surface-3"}`}
               >Annual</button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Year</label>
+                <label className="text-xs text-muted mb-1 block">Year</label>
                 <input type="number" value={form.year}
                   onChange={(e) => setForm((f) => ({ ...f, year: +e.target.value }))}
                   className={INPUT} />
               </div>
               {form.isMonthly && (
                 <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Month</label>
+                  <label className="text-xs text-muted mb-1 block">Month</label>
                   <select value={form.month}
                     onChange={(e) => setForm((f) => ({ ...f, month: +e.target.value }))}
                     className={INPUT}>
@@ -179,21 +180,21 @@ export default function RetirementPage() {
                 </div>
               )}
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Contributions</label>
+                <label className="text-xs text-muted mb-1 block">Contributions</label>
                 <input type="number" placeholder="0" value={form.contributions}
                   onChange={(e) => setForm((f) => ({ ...f, contributions: e.target.value }))}
                   className={INPUT} />
               </div>
               {meta.type === "401k" && (
                 <div>
-                  <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Employer Match</label>
+                  <label className="text-xs text-muted mb-1 block">Employer Match</label>
                   <input type="number" placeholder="0" value={form.employerMatch}
                     onChange={(e) => setForm((f) => ({ ...f, employerMatch: e.target.value }))}
                     className={INPUT} />
                 </div>
               )}
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <label className="text-xs text-muted mb-1 block">
                   Balance (end of {form.isMonthly ? "month" : "year"})
                 </label>
                 <input type="number" placeholder="0" value={form.balance}
@@ -203,7 +204,7 @@ export default function RetirementPage() {
               {meta.type === "HSA" && (
                 <>
                   <div>
-                    <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                    <label className="text-xs text-muted mb-1 block">
                       Invested balance (end of {form.isMonthly ? "month" : "year"})
                     </label>
                     <input type="number" placeholder="Optional" value={form.investedBalance}
@@ -211,7 +212,7 @@ export default function RetirementPage() {
                       className={INPUT} />
                   </div>
                   <div>
-                    <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Moved into investments (net)</label>
+                    <label className="text-xs text-muted mb-1 block">Moved into investments (net)</label>
                     <input type="number" placeholder="0" value={form.investedInflow}
                       onChange={(e) => setForm((f) => ({ ...f, investedInflow: e.target.value }))}
                       className={INPUT} />
@@ -219,7 +220,7 @@ export default function RetirementPage() {
                 </>
               )}
               <div>
-                <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Notes</label>
+                <label className="text-xs text-muted mb-1 block">Notes</label>
                 <input type="text" placeholder="Optional" value={form.notes}
                   onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                   className={INPUT} />
@@ -227,12 +228,12 @@ export default function RetirementPage() {
             </div>
             <div className="flex gap-2 mt-3">
               <button onClick={saveEntry}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-medium">
+                className="btn-primary">
                 Save
               </button>
               {editingId && (
                 <button onClick={cancelEdit}
-                  className="bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 px-4 py-2 rounded-lg text-sm font-medium">
+                  className="btn-secondary">
                   Cancel
                 </button>
               )}
@@ -241,10 +242,10 @@ export default function RetirementPage() {
         )}
       </div>
 
-      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+      <div className="card overflow-hidden">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-gray-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400">
+            <tr className="border-b border-line text-muted">
               <th className="text-left px-4 py-3">Period</th>
               <th className="text-right px-4 py-3">Contributions</th>
               {meta.type === "401k" && <th className="text-right px-4 py-3">Employer Match</th>}
@@ -257,19 +258,19 @@ export default function RetirementPage() {
           <tbody>
             {entries.length === 0 ? (
               <tr>
-                <td colSpan={meta.type === "401k" || meta.type === "HSA" ? 6 : 5} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">
+                <td colSpan={meta.type === "401k" || meta.type === "HSA" ? 6 : 5} className="px-4 py-8 text-center text-subtle">
                   No records yet.
                 </td>
               </tr>
             ) : entries.map((e) => (
               <tr key={e.id}
-                className={`border-b border-gray-100 dark:border-zinc-800/50 hover:bg-gray-50 dark:hover:bg-zinc-800/30 ${editingId === e.id ? "bg-blue-50 dark:bg-blue-900/10" : ""}`}>
+                className={`border-b border-line hover:bg-surface-2 ${editingId === e.id ? "bg-accent-soft" : ""}`}>
                 <td className="px-4 py-3 font-medium">
                   {e.month ? `${MONTH_NAMES[e.month - 1]} ${e.year}` : e.year}
                 </td>
                 <td className="px-4 py-3 text-right font-mono">{fmt(e.contributions)}</td>
                 {meta.type === "401k" && (
-                  <td className="px-4 py-3 text-right font-mono text-emerald-600 dark:text-emerald-400">
+                  <td className="px-4 py-3 text-right font-mono text-pos">
                     {fmt(e.employerMatch ?? 0)}
                   </td>
                 )}
@@ -279,12 +280,12 @@ export default function RetirementPage() {
                     {e.investedBalance !== undefined ? fmt(e.investedBalance) : "—"}
                   </td>
                 )}
-                <td className="px-4 py-3 text-zinc-500 dark:text-zinc-400 text-xs">{e.notes}</td>
+                <td className="px-4 py-3 text-muted text-xs">{e.notes}</td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   <button onClick={() => startEdit(e)}
-                    className="text-zinc-400 dark:text-zinc-600 hover:text-blue-500 dark:hover:text-blue-400 text-xs mr-2">✎</button>
+                    className="text-subtle hover:text-accent text-xs mr-2">✎</button>
                   <button onClick={() => remove(e.id)}
-                    className="text-zinc-400 dark:text-zinc-600 hover:text-red-500 dark:hover:text-red-400 text-xs">✕</button>
+                    className="text-subtle hover:text-neg text-xs">✕</button>
                 </td>
               </tr>
             ))}
