@@ -65,13 +65,6 @@ function vehicleChartData(v: VehicleEntry) {
   ];
 }
 
-function PencilIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
-}
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const EMPTY_VEHICLE_FORM = { label: "", purchasePrice: "", purchaseDate: TODAY };
@@ -87,6 +80,7 @@ export default function NetWorthPage() {
   const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState(EMPTY_FORM);
   const [fxRate, setFxRate] = useState(30);
   const [range, setRange] = useState<Range>("1y");
   const [form, setForm] = useState(EMPTY_FORM);
@@ -129,23 +123,38 @@ export default function NetWorthPage() {
   }, [loaded, items, vehicles, portfolioUSD, retirementTotal, cryptoUSD, fxRate]);
 
   function openNewItem(category: AssetCategory | LiabilityCategory = "cash") {
-    setEditingItemId(null);
     setForm({ ...EMPTY_FORM, category });
     setShowForm(true);
     setShowAddVehicle(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Inline row editing — independent of the "Add asset or debt" form.
   function startEditItem(item: NetWorthItem) {
     setEditingItemId(item.id);
-    setForm({ label: item.label, category: item.category, amount: String(item.amountUSD), currency: item.currency ?? "USD", notes: item.notes ?? "" });
-    setShowForm(true);
-    setShowAddVehicle(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setEditForm({ label: item.label, category: item.category, amount: String(item.amountUSD), currency: item.currency ?? "USD", notes: item.notes ?? "" });
+  }
+
+  function saveEditItem() {
+    const f = editForm;
+    if (!f.label || !f.amount || isNaN(Number(f.amount))) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const updated = items.map((i) =>
+      i.id === editingItemId
+        ? { ...i, label: f.label, category: f.category, amountUSD: parseFloat(f.amount), currency: f.currency, notes: f.notes || undefined, updatedAt: today }
+        : i
+    );
+    setItems(updated);
+    saveNetWorthItems(updated);
+    setEditingItemId(null);
+  }
+
+  function editKeys(ev: React.KeyboardEvent) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEditItem(); }
+    else if (ev.key === "Escape") setEditingItemId(null);
   }
 
   function closeForm() {
-    setEditingItemId(null);
     setForm(EMPTY_FORM);
     setShowForm(false);
   }
@@ -153,16 +162,7 @@ export default function NetWorthPage() {
   function saveItem() {
     if (!form.label || !form.amount || isNaN(Number(form.amount))) return;
     const today = new Date().toISOString().slice(0, 10);
-    if (editingItemId) {
-      const updated = items.map((i) =>
-        i.id === editingItemId
-          ? { ...i, label: form.label, category: form.category, amountUSD: parseFloat(form.amount), currency: form.currency, notes: form.notes || undefined, updatedAt: today }
-          : i
-      );
-      setItems(updated);
-      saveNetWorthItems(updated);
-      closeForm();
-    } else {
+    {
       const item: NetWorthItem = {
         id: crypto.randomUUID(),
         label: form.label,
@@ -281,6 +281,41 @@ export default function NetWorthPage() {
 
   function itemRow(item: NetWorthItem) {
     const asset = isAsset(item.category);
+    if (editingItemId === item.id) {
+      return (
+        <li key={item.id} className="px-5 sm:px-6 py-3 bg-accent-soft/60" onKeyDown={editKeys}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" aria-label="Name" placeholder="Name" autoFocus value={editForm.label}
+              onChange={(e) => setEditForm((f) => ({ ...f, label: e.target.value }))} className="input py-1.5!" />
+            <select aria-label="Category" value={editForm.category}
+              onChange={(e) => setEditForm((f) => ({ ...f, category: e.target.value as AssetCategory | LiabilityCategory }))} className="input py-1.5!">
+              <optgroup label="Assets">
+                {ASSET_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+              </optgroup>
+              <optgroup label="Liabilities">
+                {LIABILITY_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+              </optgroup>
+            </select>
+            <div className="flex gap-2">
+              <input type="number" inputMode="decimal" aria-label="Amount" placeholder="0" value={editForm.amount}
+                onChange={(e) => setEditForm((f) => ({ ...f, amount: e.target.value }))} className="input py-1.5! min-w-0 tabular-nums" />
+              <div className="segmented shrink-0">
+                {(["USD", "TWD"] as const).map((c) => (
+                  <button key={c} data-active={editForm.currency === c} onClick={() => setEditForm((f) => ({ ...f, currency: c }))}>{c}</button>
+                ))}
+              </div>
+            </div>
+            <input type="text" aria-label="Notes" placeholder="Notes (optional)" value={editForm.notes}
+              onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))} className="input py-1.5!" />
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <button onClick={saveEditItem} className="btn-primary btn-sm"><Icon name="check" className="w-3.5 h-3.5" />Save</button>
+            <button onClick={() => setEditingItemId(null)} className="btn-ghost btn-sm">Cancel</button>
+            <span className="hidden sm:inline text-xs text-subtle ml-1">Enter to save · Esc to cancel</span>
+          </div>
+        </li>
+      );
+    }
     return (
       <li key={item.id} className="group flex items-center gap-3 px-5 sm:px-6 py-3 hover:bg-surface-2/60">
         <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${asset ? "bg-surface-2 text-muted" : "bg-neg-soft text-neg"}`}>
@@ -300,7 +335,7 @@ export default function NetWorthPage() {
         </div>
         <div className="flex w-16 shrink-0 justify-end sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <button onClick={() => startEditItem(item)} aria-label="Edit" className="icon-btn h-8 w-8 hover:text-accent">
-            <PencilIcon className="w-4 h-4" />
+            <Icon name="pencil" className="w-4 h-4" />
           </button>
           <button onClick={() => removeItem(item.id)} aria-label="Delete" className="icon-btn h-8 w-8 hover:text-neg">
             <Icon name="x" className="w-4 h-4" />
@@ -321,7 +356,7 @@ export default function NetWorthPage() {
           <button onClick={() => { setShowAddVehicle(!showAddVehicle); setShowForm(false); setVehicleForm(EMPTY_VEHICLE_FORM); }} className="btn-secondary">
             Add vehicle
           </button>
-          <button onClick={() => (showForm && !editingItemId ? closeForm() : openNewItem())} className="btn-primary">
+          <button onClick={() => (showForm ? closeForm() : openNewItem())} className="btn-primary">
             <Icon name="plus" className="w-4 h-4" />Add asset or debt
           </button>
         </div>
@@ -331,7 +366,7 @@ export default function NetWorthPage() {
       {showForm && (
         <section className="card p-5 sm:p-6 mb-6">
           <div className="flex items-center justify-between mb-4">
-            <p className="card-title">{editingItemId ? "Edit entry" : "Add asset or debt"}</p>
+            <p className="card-title">Add asset or debt</p>
             <button onClick={closeForm} className="icon-btn h-8 w-8" aria-label="Close"><Icon name="x" className="w-4 h-4" /></button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -377,8 +412,7 @@ export default function NetWorthPage() {
             {form.currency === "TWD" ? ` Converted at ${fxRate.toFixed(2)} TWD per USD.` : ""}
           </p>
           <div className="flex gap-2 mt-4">
-            <button onClick={saveItem} className="btn-primary">{editingItemId ? "Save changes" : "Add"}</button>
-            {editingItemId && <button onClick={closeForm} className="btn-secondary">Cancel</button>}
+            <button onClick={saveItem} className="btn-primary">Add</button>
           </div>
         </section>
       )}

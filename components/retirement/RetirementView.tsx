@@ -155,6 +155,7 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [editForm, setEditForm] = useState({ ...EMPTY_FORM });
 
   useEffect(() => {
     // Read storage after mount (localStorage isn't available during prerender).
@@ -182,11 +183,9 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
   function saveEntry(key: AccountKey) {
     const meta = ACCOUNTS[key];
     const month = form.isMonthly ? form.month : undefined;
-    const id = editingId ?? (month ? `${meta.type}-${form.year}-${month}` : `${meta.type}-${form.year}`);
+    const id = month ? `${meta.type}-${form.year}-${month}` : `${meta.type}-${form.year}`;
     const current = loadRetirement();
-    const others = editingId
-      ? current.filter((e) => e.id !== editingId)
-      : current.filter((e) => !(e.type === meta.type && e.year === form.year && e.month === month));
+    const others = current.filter((e) => !(e.type === meta.type && e.year === form.year && e.month === month));
     const entry: RetirementAccount = {
       id, type: meta.type, year: form.year, month,
       contributions: parseFloat(form.contributions) || 0,
@@ -201,19 +200,45 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
     const updated = [...others, entry].sort((a, b) => periodIndex(b) - periodIndex(a));
     saveRetirement(updated);
     setAll(updated);
-    setEditingId(null);
     setForm({ ...EMPTY_FORM });
     setShowForm(false);
   }
 
+  // Inline row editing — the period stays fixed; values and notes change in place.
   function startEdit(e: RetirementAccount) {
-    setForm({
+    setEditForm({
       year: e.year, month: e.month ?? CURRENT_MONTH, isMonthly: e.month !== undefined,
       contributions: String(e.contributions), employerMatch: String(e.employerMatch ?? 0), balance: String(e.balance),
       investedBalance: e.investedBalance?.toString() ?? "", investedInflow: e.investedInflow?.toString() ?? "", notes: e.notes,
     });
     setEditingId(e.id);
-    setShowForm(true);
+  }
+
+  function saveEdit(key: AccountKey) {
+    const f = editForm;
+    const updated = loadRetirement().map((e) => {
+      if (e.id !== editingId) return e;
+      const next: RetirementAccount = {
+        ...e,
+        contributions: parseFloat(f.contributions) || 0,
+        employerMatch: parseFloat(f.employerMatch) || 0,
+        balance: parseFloat(f.balance) || 0,
+        notes: f.notes,
+      };
+      if (key === "hsa") {
+        if (f.investedBalance === "") { delete next.investedBalance; delete next.investedInflow; }
+        else { next.investedBalance = parseFloat(f.investedBalance) || 0; next.investedInflow = parseFloat(f.investedInflow) || 0; }
+      }
+      return next;
+    });
+    saveRetirement(updated);
+    setAll(updated);
+    setEditingId(null);
+  }
+
+  function editKeys(ev: React.KeyboardEvent, key: AccountKey) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEdit(key); }
+    else if (ev.key === "Escape") setEditingId(null);
   }
 
   function remove(id: string) {
@@ -380,10 +405,10 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
 
               {/* Add / edit entry */}
               <div className="card mb-6 overflow-hidden">
-                <button onClick={() => { if (showForm && editingId) { setEditingId(null); setForm({ ...EMPTY_FORM }); } setShowForm(!showForm); }}
+                <button onClick={() => setShowForm(!showForm)}
                   className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface-2 transition-colors">
                   <span className="flex items-center gap-2 font-semibold text-sm">
-                    <Icon name="plus" className="w-4 h-4 text-accent" />{editingId ? "Edit entry" : "Add entry"}
+                    <Icon name="plus" className="w-4 h-4 text-accent" />Add entry
                   </span>
                   <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
                 </button>
@@ -445,9 +470,7 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
                     </div>
                     <div className="flex gap-2 mt-4">
                       <button onClick={() => saveEntry(k)} className="btn-primary">Save</button>
-                      {editingId && (
-                        <button onClick={() => { setEditingId(null); setForm({ ...EMPTY_FORM }); setShowForm(false); }} className="btn-secondary">Cancel</button>
-                      )}
+                      <button onClick={() => { setForm({ ...EMPTY_FORM }); setShowForm(false); }} className="btn-secondary">Cancel</button>
                     </div>
                   </div>
                 )}
@@ -455,7 +478,7 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
 
               {/* History */}
               <div className="card overflow-x-auto">
-                <table className="w-full text-sm min-w-[520px]">
+                <table className="w-full text-sm min-w-[600px]">
                   <thead>
                     <tr>
                       <th className="text-left px-4 py-3">Period</th>
@@ -470,8 +493,46 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
                   <tbody>
                     {s.entries.length === 0 ? (
                       <tr><td colSpan={7} className="px-4 py-10 text-center text-subtle">No entries yet — add your latest statement above.</td></tr>
-                    ) : [...s.entries].reverse().map((e) => (
-                      <tr key={e.id} className={editingId === e.id ? "bg-accent-soft" : ""}>
+                    ) : [...s.entries].reverse().map((e) => editingId === e.id ? (
+                      <tr key={e.id} className="bg-accent-soft/60 align-top" onKeyDown={(ev) => editKeys(ev, k)}>
+                        <td className="px-4 py-3 font-medium whitespace-nowrap">{e.month ? `${MONTHS[e.month - 1]} ${e.year}` : `${e.year} (annual)`}</td>
+                        <td className="px-2 py-2">
+                          <input type="number" inputMode="decimal" aria-label="Contributions" autoFocus value={editForm.contributions}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, contributions: ev.target.value }))} className="input py-1.5! text-right tabular-nums" />
+                        </td>
+                        {k === "401k" && (
+                          <td className="px-2 py-2">
+                            <input type="number" inputMode="decimal" aria-label="Employer match" value={editForm.employerMatch}
+                              onChange={(ev) => setEditForm((f) => ({ ...f, employerMatch: ev.target.value }))} className="input py-1.5! text-right tabular-nums" />
+                          </td>
+                        )}
+                        <td className="px-2 py-2">
+                          <input type="number" inputMode="decimal" aria-label="Balance" value={editForm.balance}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, balance: ev.target.value }))} className="input py-1.5! text-right tabular-nums" />
+                        </td>
+                        {k === "hsa" && (
+                          <td className="px-2 py-2 space-y-1.5">
+                            <input type="number" inputMode="decimal" aria-label="Invested balance" placeholder="Invested" value={editForm.investedBalance}
+                              onChange={(ev) => setEditForm((f) => ({ ...f, investedBalance: ev.target.value }))} className="input py-1.5! text-right tabular-nums" />
+                            <input type="number" inputMode="decimal" aria-label="Moved into investments" placeholder="Moved in" value={editForm.investedInflow}
+                              onChange={(ev) => setEditForm((f) => ({ ...f, investedInflow: ev.target.value }))} className="input py-1.5! text-right tabular-nums" />
+                          </td>
+                        )}
+                        <td className="px-2 py-2">
+                          <input type="text" aria-label="Notes" placeholder="Notes" value={editForm.notes}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, notes: ev.target.value }))} className="input py-1.5!" />
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <button onClick={() => saveEdit(k)} className="icon-btn h-8 w-8 text-accent" aria-label="Save">
+                            <Icon name="check" className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => setEditingId(null)} className="icon-btn h-8 w-8" aria-label="Cancel">
+                            <Icon name="x" className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr key={e.id}>
                         <td className="px-4 py-3 font-medium">{e.month ? `${MONTHS[e.month - 1]} ${e.year}` : `${e.year} (annual)`}</td>
                         <td className="px-4 py-3 text-right font-mono">{m(usd(e.contributions))}</td>
                         {k === "401k" && <td className="px-4 py-3 text-right font-mono text-pos">{m(usd(e.employerMatch ?? 0))}</td>}
@@ -481,7 +542,9 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
                         {k === "hsa" && <td className="px-4 py-3 text-right font-mono">{e.investedBalance != null ? m(usd(e.investedBalance)) : "—"}</td>}
                         <td className="px-4 py-3 text-xs text-subtle max-w-[220px] truncate">{e.notes}</td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <button onClick={() => startEdit(e)} className="icon-btn h-8 w-8" aria-label="Edit">✎</button>
+                          <button onClick={() => startEdit(e)} className="icon-btn h-8 w-8 hover:text-accent" aria-label="Edit">
+                            <Icon name="pencil" className="w-4 h-4" />
+                          </button>
                           <button onClick={() => remove(e.id)} className="icon-btn h-8 w-8 hover:text-neg" aria-label="Delete">
                             <Icon name="x" className="w-4 h-4" />
                           </button>

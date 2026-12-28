@@ -45,6 +45,9 @@ export default function IncomePage() {
     amountUSD: "",
   });
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ year: CURRENT_YEAR, month: 1, category: "Salary" as IncomeEntry["category"], description: "", amountUSD: "" });
+
   useEffect(() => {
     queueMicrotask(() => {
       setEntries(loadIncome());
@@ -67,6 +70,29 @@ export default function IncomePage() {
     saveIncome(updated);
     setFilterYear(form.year);
     setForm((f) => ({ ...f, description: "", amountUSD: "" }));
+  }
+
+  function startEdit(e: IncomeEntry) {
+    setEditingId(e.id);
+    setEditForm({ year: e.year, month: e.month, category: e.category, description: e.description, amountUSD: String(e.amountUSD) });
+  }
+
+  function saveEdit() {
+    if (!editForm.amountUSD || isNaN(Number(editForm.amountUSD))) return;
+    const f = editForm;
+    const updated = entries
+      .map((e) => e.id === editingId
+        ? { ...e, year: f.year, month: f.month, category: f.category, description: f.description, amountUSD: parseFloat(f.amountUSD) }
+        : e)
+      .sort((a, b) => (a.year !== b.year ? b.year - a.year : b.month - a.month));
+    setEntries(updated);
+    saveIncome(updated);
+    setEditingId(null);
+  }
+
+  function editKeys(ev: React.KeyboardEvent) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEdit(); }
+    else if (ev.key === "Escape") setEditingId(null);
   }
 
   function remove(id: string) {
@@ -285,7 +311,33 @@ export default function IncomePage() {
                 </button>
                 {open && (
                   <ul className="border-t border-line divide-y divide-line">
-                    {g.items.map((e) => (
+                    {g.items.map((e) => editingId === e.id ? (
+                      <li key={e.id} className="px-4 sm:px-5 py-3 bg-accent-soft/60" onKeyDown={editKeys}>
+                        <div className="grid grid-cols-2 sm:grid-cols-[1.8fr_1fr_1fr_1fr_0.8fr] gap-2">
+                          <input type="text" aria-label="Description" placeholder="Description" autoFocus
+                            value={editForm.description} onChange={(ev) => setEditForm((f) => ({ ...f, description: ev.target.value }))}
+                            className="input py-1.5! col-span-2 sm:col-span-1" />
+                          <input type="number" inputMode="decimal" aria-label="Amount (USD)" placeholder="Amount"
+                            value={editForm.amountUSD} onChange={(ev) => setEditForm((f) => ({ ...f, amountUSD: ev.target.value }))}
+                            className="input py-1.5! tabular-nums" />
+                          <select aria-label="Category" value={editForm.category}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, category: ev.target.value as IncomeEntry["category"] }))} className="input py-1.5!">
+                            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                          </select>
+                          <select aria-label="Month" value={editForm.month}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, month: +ev.target.value }))} className="input py-1.5!">
+                            {MONTHS.map((mo, i) => <option key={mo} value={i + 1}>{mo}</option>)}
+                          </select>
+                          <input type="number" aria-label="Year" value={editForm.year}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, year: +ev.target.value }))} className="input py-1.5! tabular-nums" />
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button onClick={saveEdit} className="btn-primary btn-sm"><Icon name="check" className="w-3.5 h-3.5" />Save</button>
+                          <button onClick={() => setEditingId(null)} className="btn-ghost btn-sm">Cancel</button>
+                          <span className="hidden sm:inline text-xs text-subtle ml-1">Enter to save · Esc to cancel</span>
+                        </div>
+                      </li>
+                    ) : (
                       <li key={e.id} className="group flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-surface-2/60">
                         <span className="h-2 w-2 rounded-full shrink-0" style={{ background: CATEGORY_COLOR[e.category as Category] ?? "var(--subtle)" }} />
                         <div className="min-w-0 flex-1">
@@ -293,10 +345,14 @@ export default function IncomePage() {
                           <p className="text-xs text-subtle">{e.category}</p>
                         </div>
                         <span className="text-sm tabular-nums font-mono text-pos">{m(fmt(e.amountUSD))}</span>
-                        <button onClick={() => remove(e.id)} aria-label="Delete entry"
-                          className="icon-btn h-8 w-8 hover:text-neg sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity">
-                          <Icon name="x" className="w-4 h-4" />
-                        </button>
+                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          <button onClick={() => startEdit(e)} aria-label="Edit entry" className="icon-btn h-8 w-8 hover:text-accent">
+                            <Icon name="pencil" className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => remove(e.id)} aria-label="Delete entry" className="icon-btn h-8 w-8 hover:text-neg">
+                            <Icon name="x" className="w-4 h-4" />
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>

@@ -52,8 +52,9 @@ export default function TaxPage() {
   const [incomeByYear, setIncomeByYear] = useState<Record<number, number>>({});
   const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [editYear, setEditYear] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState({ ...EMPTY_FORM });
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -79,7 +80,6 @@ export default function TaxPage() {
     setEntries(updated);
     saveTax(updated);
     setForm({ ...EMPTY_FORM });
-    setEditing(false);
     setShowForm(false);
   }
 
@@ -89,8 +89,10 @@ export default function TaxPage() {
     saveTax(updated);
   }
 
+  // Inline card editing — the year stays fixed; amounts and notes change in place.
   function startEdit(e: TaxEntry) {
-    setForm({
+    setEditYear(e.year);
+    setEditForm({
       year: e.year,
       federalOwed: e.federalOwed.toString(),
       stateOwed: e.stateOwed.toString(),
@@ -98,14 +100,30 @@ export default function TaxPage() {
       statePaid: e.statePaid.toString(),
       notes: e.notes,
     });
-    setEditing(true);
-    setShowForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function saveEdit() {
+    const f = editForm;
+    const updated = entries.map((e) => e.year !== editYear ? e : {
+      ...e,
+      federalOwed: parseFloat(f.federalOwed) || 0,
+      stateOwed: parseFloat(f.stateOwed) || 0,
+      federalPaid: parseFloat(f.federalPaid) || 0,
+      statePaid: parseFloat(f.statePaid) || 0,
+      notes: f.notes,
+    });
+    setEntries(updated);
+    saveTax(updated);
+    setEditYear(null);
+  }
+
+  function editKeys(ev: React.KeyboardEvent) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEdit(); }
+    else if (ev.key === "Escape") setEditYear(null);
   }
 
   function startNew(year = CURRENT_YEAR) {
     setForm({ ...EMPTY_FORM, year });
-    setEditing(false);
     setShowForm(true);
   }
 
@@ -130,10 +148,10 @@ export default function TaxPage() {
 
   const formCard = (
     <div className="card mb-6 overflow-hidden">
-      <button onClick={() => (showForm ? (setShowForm(false), setEditing(false), setForm({ ...EMPTY_FORM })) : startNew())}
+      <button onClick={() => (showForm ? (setShowForm(false), setForm({ ...EMPTY_FORM })) : startNew())}
         className="w-full flex items-center justify-between px-5 py-3.5 hover:bg-surface-2 transition-colors">
         <span className="flex items-center gap-2 font-semibold text-sm">
-          <Icon name="plus" className="w-4 h-4 text-accent" />{editing ? `Edit ${form.year}` : "Add a tax year"}
+          <Icon name="plus" className="w-4 h-4 text-accent" />Add a tax year
         </span>
         <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
       </button>
@@ -158,8 +176,8 @@ export default function TaxPage() {
             </div>
           </div>
           <div className="flex gap-2 mt-5">
-            <button onClick={upsert} className="btn-primary">{editing ? "Save changes" : "Save year"}</button>
-            <button onClick={() => { setShowForm(false); setEditing(false); setForm({ ...EMPTY_FORM }); }} className="btn-secondary">Cancel</button>
+            <button onClick={upsert} className="btn-primary">Save year</button>
+            <button onClick={() => { setShowForm(false); setForm({ ...EMPTY_FORM }); }} className="btn-secondary">Cancel</button>
           </div>
         </div>
       )}
@@ -230,6 +248,36 @@ export default function TaxPage() {
               const owed = e.federalOwed + e.stateOwed;
               const income = incomeByYear[e.year] ?? 0;
               const rate = income > 0 ? owed / income : null;
+              if (editYear === e.year) {
+                const box = (key: "federalOwed" | "federalPaid" | "stateOwed" | "statePaid", label: string, first = false) => (
+                  <div>
+                    <label className="label">{label}</label>
+                    <input type="number" inputMode="decimal" placeholder="0" autoFocus={first} value={editForm[key]}
+                      onChange={(ev) => setEditForm((f) => ({ ...f, [key]: ev.target.value }))} className="input py-1.5! tabular-nums" />
+                  </div>
+                );
+                return (
+                  <section key={e.year} className="card p-5 ring-2 ring-accent/30" onKeyDown={editKeys}>
+                    <p className="text-lg font-semibold tracking-tight">{e.year}</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      {box("federalOwed", "Federal owed", true)}
+                      {box("federalPaid", "Federal withheld")}
+                      {box("stateOwed", "State owed")}
+                      {box("statePaid", "State withheld")}
+                      <div className="col-span-2">
+                        <label className="label">Notes</label>
+                        <input type="text" placeholder="Optional" value={editForm.notes}
+                          onChange={(ev) => setEditForm((f) => ({ ...f, notes: ev.target.value }))} className="input py-1.5!" />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-center gap-2 border-t border-line pt-3">
+                      <button onClick={saveEdit} className="btn-primary btn-sm"><Icon name="check" className="w-3.5 h-3.5" />Save</button>
+                      <button onClick={() => setEditYear(null)} className="btn-ghost btn-sm">Cancel</button>
+                      <span className="hidden sm:inline text-xs text-subtle ml-1">Enter to save · Esc to cancel</span>
+                    </div>
+                  </section>
+                );
+              }
               return (
                 <section key={e.year} className="card p-5">
                   <div className="flex items-start justify-between gap-3">

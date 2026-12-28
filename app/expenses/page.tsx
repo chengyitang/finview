@@ -58,13 +58,8 @@ const EMPTY_FORM = {
   amountUSD: "",
 };
 
-function PencilIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
-}
+
+const byDate = (a: ExpenseEntry, b: ExpenseEntry) => (a.year !== b.year ? b.year - a.year : b.month - a.month);
 
 export default function ExpensesPage() {
   const { hideValues } = useLayout();
@@ -88,6 +83,7 @@ export default function ExpensesPage() {
   const [exportFormat, setExportFormat] = useState<"md" | "csv">("md");
   const [copied, setCopied] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [editForm, setEditForm] = useState(EMPTY_FORM);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -102,11 +98,10 @@ export default function ExpensesPage() {
     setForm((f) => ({ ...f, category: cat, subCategory: SUBCATEGORIES[cat][0] }));
   }
 
+  // Inline row editing — independent of the "Add expense" form.
   function startEdit(entry: ExpenseEntry) {
     setEditingId(entry.id);
-    setShowForm(true);
-    setShowExport(false);
-    setForm({
+    setEditForm({
       year: entry.year,
       month: entry.month,
       category: entry.category,
@@ -114,29 +109,39 @@ export default function ExpensesPage() {
       description: entry.description,
       amountUSD: String(entry.amountUSD),
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+  }
+
+  function saveEdit() {
+    if (!editForm.amountUSD || isNaN(Number(editForm.amountUSD))) return;
+    const f = editForm;
+    const updated = entries
+      .map((e) => e.id === editingId
+        ? { ...e, year: f.year, month: f.month, category: f.category, subCategory: f.subCategory || undefined, description: f.description, amountUSD: parseFloat(f.amountUSD) }
+        : e
+      )
+      .sort(byDate);
+    setEntries(updated);
+    saveExpenses(updated);
+    setEditingId(null);
+  }
+
+  function editKeys(ev: React.KeyboardEvent) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEdit(); }
+    else if (ev.key === "Escape") cancelEdit();
   }
 
   function closeForm() {
-    setEditingId(null);
     setShowForm(false);
     setForm(EMPTY_FORM);
   }
 
   function saveEntry() {
     if (!form.amountUSD || isNaN(Number(form.amountUSD))) return;
-    const byDate = (a: ExpenseEntry, b: ExpenseEntry) => (a.year !== b.year ? b.year - a.year : b.month - a.month);
-    if (editingId) {
-      const updated = entries
-        .map((e) => e.id === editingId
-          ? { ...e, year: form.year, month: form.month, category: form.category, subCategory: form.subCategory || undefined, description: form.description, amountUSD: parseFloat(form.amountUSD) }
-          : e
-        )
-        .sort(byDate);
-      setEntries(updated);
-      saveExpenses(updated);
-      closeForm();
-    } else {
+    {
       const entry: ExpenseEntry = {
         id: crypto.randomUUID(),
         year: form.year,
@@ -329,7 +334,7 @@ export default function ExpensesPage() {
       {showForm && (
         <section className="card p-5 sm:p-6 mb-6">
           <div className="flex items-center justify-between mb-4">
-            <p className="card-title">{editingId ? "Edit expense" : "Add expense"}</p>
+            <p className="card-title">Add expense</p>
             <button onClick={closeForm} className="icon-btn h-8 w-8" aria-label="Close">
               <Icon name="x" className="w-4 h-4" />
             </button>
@@ -371,8 +376,7 @@ export default function ExpensesPage() {
             </div>
           </div>
           <div className="flex gap-2 mt-4">
-            <button onClick={saveEntry} className="btn-primary">{editingId ? "Save changes" : "Add"}</button>
-            {editingId && <button onClick={closeForm} className="btn-secondary">Cancel</button>}
+            <button onClick={saveEntry} className="btn-primary">Add</button>
           </div>
         </section>
       )}
@@ -610,8 +614,41 @@ export default function ExpensesPage() {
                 </button>
                 {open && (
                   <ul className="border-t border-line divide-y divide-line">
-                    {g.items.map((e) => (
-                      <li key={e.id} className={`group flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-surface-2/60 ${editingId === e.id ? "bg-accent-soft" : ""}`}>
+                    {g.items.map((e) => editingId === e.id ? (
+                      <li key={e.id} className="px-4 sm:px-5 py-3 bg-accent-soft/60" onKeyDown={editKeys}>
+                        <div className="grid grid-cols-2 sm:grid-cols-[1.6fr_1fr_1fr_1fr_0.9fr_0.8fr] gap-2">
+                          <input type="text" aria-label="Description" placeholder="Description" autoFocus
+                            value={editForm.description} onChange={(ev) => setEditForm((f) => ({ ...f, description: ev.target.value }))}
+                            className="input py-1.5! col-span-2 sm:col-span-1" />
+                          <input type="number" inputMode="decimal" aria-label="Amount (USD)" placeholder="Amount"
+                            value={editForm.amountUSD} onChange={(ev) => setEditForm((f) => ({ ...f, amountUSD: ev.target.value }))}
+                            className="input py-1.5! tabular-nums" />
+                          <select aria-label="Category" value={editForm.category}
+                            onChange={(ev) => { const c = ev.target.value as ExpenseCategory; setEditForm((f) => ({ ...f, category: c, subCategory: SUBCATEGORIES[c][0] })); }}
+                            className="input py-1.5!">
+                            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                          </select>
+                          <select aria-label="Subcategory" value={editForm.subCategory}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, subCategory: ev.target.value }))} className="input py-1.5!">
+                            {(SUBCATEGORIES[editForm.category] as readonly string[]).includes(editForm.subCategory) || !editForm.subCategory
+                              ? null : <option>{editForm.subCategory}</option>}
+                            {SUBCATEGORIES[editForm.category].map((x) => <option key={x}>{x}</option>)}
+                          </select>
+                          <select aria-label="Month" value={editForm.month}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, month: +ev.target.value }))} className="input py-1.5!">
+                            {MONTHS.map((mo, i) => <option key={mo} value={i + 1}>{mo}</option>)}
+                          </select>
+                          <input type="number" aria-label="Year" value={editForm.year}
+                            onChange={(ev) => setEditForm((f) => ({ ...f, year: +ev.target.value }))} className="input py-1.5! tabular-nums" />
+                        </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button onClick={saveEdit} className="btn-primary btn-sm"><Icon name="check" className="w-3.5 h-3.5" />Save</button>
+                          <button onClick={cancelEdit} className="btn-ghost btn-sm">Cancel</button>
+                          <span className="hidden sm:inline text-xs text-subtle ml-1">Enter to save · Esc to cancel</span>
+                        </div>
+                      </li>
+                    ) : (
+                      <li key={e.id} className="group flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-surface-2/60">
                         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-sm" aria-hidden>
                           {CATEGORY_GLYPH[e.category]}
                         </span>
@@ -622,7 +659,7 @@ export default function ExpensesPage() {
                         <span className="text-sm tabular-nums font-mono">{m(fmt(e.amountUSD))}</span>
                         <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           <button onClick={() => startEdit(e)} aria-label="Edit entry" className="icon-btn h-8 w-8 hover:text-accent">
-                            <PencilIcon className="w-4 h-4" />
+                            <Icon name="pencil" className="w-4 h-4" />
                           </button>
                           <button onClick={() => remove(e.id)} aria-label="Delete entry" className="icon-btn h-8 w-8 hover:text-neg">
                             <Icon name="x" className="w-4 h-4" />

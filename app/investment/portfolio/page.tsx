@@ -48,6 +48,7 @@ export default function PortfolioPage() {
   const [marketFilter, setMarketFilter] = useState<MarketFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [editTx, setEditTx] = useState(EMPTY_FORM);
   const [assetsHistory, setAssetsHistory] = useState<Record<string, Record<number, number>>>({});
   const [chartPos, setChartPos] = useState<ActivePosition | null>(null);
   const [chartPoints, setChartPoints] = useState<{ date: string; close: number }[]>([]);
@@ -231,10 +232,10 @@ export default function PortfolioPage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // Inline row editing — independent of the "Add transaction" form.
   function startEditTx(tx: Transaction) {
     setEditingTxId(tx.id);
-    setShowForm(true);
-    setForm({
+    setEditTx({
       date: tx.date,
       ticker: tx.ticker,
       stockName: tx.stockName ?? "",
@@ -247,7 +248,25 @@ export default function PortfolioPage() {
 
   function cancelEditTx() {
     setEditingTxId(null);
-    setForm(EMPTY_FORM);
+  }
+
+  function saveEditTx() {
+    const f = editTx;
+    if (!f.ticker || !f.date) return;
+    const updated = transactions
+      .map((t) => t.id === editingTxId
+        ? { ...t, date: f.date, ticker: f.ticker.trim().toUpperCase(), stockName: f.stockName.trim(), type: f.type, shares: parseFloat(f.shares) || 0, price: parseFloat(f.price) || 0, fee: parseFloat(f.fee) || 0 }
+        : t
+      )
+      .sort((a, b) => a.date.localeCompare(b.date));
+    setTransactions(updated);
+    saveTransactions(updated);
+    setEditingTxId(null);
+  }
+
+  function editTxKeys(ev: React.KeyboardEvent) {
+    if (ev.key === "Enter") { ev.preventDefault(); saveEditTx(); }
+    else if (ev.key === "Escape") cancelEditTx();
   }
 
   async function openChart(p: ActivePosition) {
@@ -266,19 +285,7 @@ export default function PortfolioPage() {
 
   function addTransaction() {
     if (!form.ticker || !form.date) return;
-    if (editingTxId) {
-      const updated = transactions
-        .map((t) => t.id === editingTxId
-          ? { ...t, date: form.date, ticker: form.ticker.trim().toUpperCase(), stockName: form.stockName.trim(), type: form.type, shares: parseFloat(form.shares) || 0, price: parseFloat(form.price) || 0, fee: parseFloat(form.fee) || 0 }
-          : t
-        )
-        .sort((a, b) => a.date.localeCompare(b.date));
-      setTransactions(updated);
-      saveTransactions(updated);
-      setEditingTxId(null);
-      setForm(EMPTY_FORM);
-      setShowForm(false);
-    } else {
+    {
       const tx: Transaction = {
         id: crypto.randomUUID(),
         date: form.date,
@@ -675,7 +682,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
               <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
             </svg>
           </button>
-          <button onClick={() => { if (editingTxId) cancelEditTx(); setShowForm(true); setActiveTab("transactions"); }} className="btn-primary btn-sm">
+          <button onClick={() => { setShowForm(true); setActiveTab("transactions"); }} className="btn-primary btn-sm">
             <Icon name="plus" className="w-4 h-4" />Add trade
           </button>
         </div>
@@ -813,9 +820,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
         <div className="card mb-6 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
             <span className="flex items-center gap-2 font-semibold text-sm">
-              <Icon name="plus" className="w-4 h-4 text-accent" />{editingTxId ? "Edit transaction" : "Add transaction"}
+              <Icon name="plus" className="w-4 h-4 text-accent" />Add transaction
             </span>
-            <button onClick={() => { cancelEditTx(); setShowForm(false); }} className="icon-btn h-8 w-8" aria-label="Close">
+            <button onClick={() => { setForm(EMPTY_FORM); setShowForm(false); }} className="icon-btn h-8 w-8" aria-label="Close">
               <Icon name="x" className="w-4 h-4" />
             </button>
           </div>
@@ -858,8 +865,8 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             </div>
             <p className="mt-3 text-xs text-subtle">Numeric tickers (e.g. 2330) are Taiwan stocks priced in NT$; everything else is USD.</p>
             <div className="flex gap-2 mt-4">
-              <button onClick={addTransaction} className="btn-primary">{editingTxId ? "Save changes" : "Add"}</button>
-              <button onClick={() => { cancelEditTx(); setShowForm(false); }} className="btn-secondary">Cancel</button>
+              <button onClick={addTransaction} className="btn-primary">Add</button>
+              <button onClick={() => { setForm(EMPTY_FORM); setShowForm(false); }} className="btn-secondary">Cancel</button>
             </div>
           </div>
         </div>
@@ -1062,8 +1069,41 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                 const sym = normalizeTicker(tx.ticker);
                 const native = detectCurrency(sym) === "TWD" ? "NT$" : "$";
                 const amount = tx.type === "Dividend" ? tx.price : tx.shares * tx.price;
+                if (editingTxId === tx.id) {
+                  const div = editTx.type === "Dividend";
+                  return (
+                    <li key={tx.id} className="px-4 sm:px-5 py-3 bg-accent-soft/60" onKeyDown={editTxKeys}>
+                      <div className="grid grid-cols-2 sm:grid-cols-[0.9fr_1.1fr_0.9fr_1.3fr_0.8fr_0.9fr_0.7fr] gap-2">
+                        <select aria-label="Type" value={editTx.type} autoFocus
+                          onChange={(e) => setEditTx((f) => ({ ...f, type: e.target.value as Transaction["type"] }))} className="input py-1.5!">
+                          {TX_TYPES.map((t) => <option key={t}>{t}</option>)}
+                        </select>
+                        <input type="date" aria-label="Date" value={editTx.date}
+                          onChange={(e) => setEditTx((f) => ({ ...f, date: e.target.value }))} className="input py-1.5!" />
+                        <input type="text" aria-label="Ticker" placeholder="Ticker" value={editTx.ticker}
+                          onChange={(e) => setEditTx((f) => ({ ...f, ticker: e.target.value }))} className="input py-1.5! uppercase" />
+                        <input type="text" aria-label="Stock name" placeholder="Stock name" value={editTx.stockName}
+                          onChange={(e) => setEditTx((f) => ({ ...f, stockName: e.target.value }))} className="input py-1.5!" />
+                        <input type="number" inputMode="decimal" aria-label="Shares" placeholder={div ? "Shares (0 ok)" : "Shares"} value={editTx.shares}
+                          onChange={(e) => setEditTx((f) => ({ ...f, shares: e.target.value }))} className="input py-1.5! tabular-nums" />
+                        <input type="number" inputMode="decimal" aria-label={div ? "Dividend amount" : "Price per share"}
+                          placeholder={div ? "Dividend" : "Price"} value={editTx.price}
+                          onChange={(e) => setEditTx((f) => ({ ...f, price: e.target.value }))} className="input py-1.5! tabular-nums" />
+                        <input type="number" inputMode="decimal" aria-label="Fee" placeholder="Fee" value={editTx.fee}
+                          onChange={(e) => setEditTx((f) => ({ ...f, fee: e.target.value }))} className="input py-1.5! tabular-nums" />
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button onClick={saveEditTx} className="btn-primary btn-sm"><Icon name="check" className="w-3.5 h-3.5" />Save</button>
+                        <button onClick={cancelEditTx} className="btn-ghost btn-sm">Cancel</button>
+                        <span className="hidden sm:inline text-xs text-subtle ml-1">
+                          {div ? "Price = total dividend amount · " : ""}Enter to save · Esc to cancel
+                        </span>
+                      </div>
+                    </li>
+                  );
+                }
                 return (
-                  <li key={tx.id} className={`group flex items-center gap-3 px-4 sm:px-5 py-3 ${editingTxId === tx.id ? "bg-accent-soft" : "hover:bg-surface-2/60"}`}>
+                  <li key={tx.id} className="group flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-surface-2/60">
                     <span className={`w-[4.5rem] shrink-0 text-center ${
                       tx.type === "Buy" ? "chip-pos" : tx.type === "Sell" ? "chip-neg" : tx.type === "Dividend" ? "chip-accent" : "chip"
                     }`}>{tx.type}</span>
@@ -1077,7 +1117,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                     </div>
                     <span className="hidden sm:block text-sm font-mono tabular-nums">{tx.type === "Split" ? `${tx.shares} sh` : `${native}${fmt2(amount)}`}</span>
                     <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                      <button onClick={() => { startEditTx(tx); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="icon-btn h-8 w-8" aria-label="Edit">✎</button>
+                      <button onClick={() => startEditTx(tx)} className="icon-btn h-8 w-8 hover:text-accent" aria-label="Edit">
+                        <Icon name="pencil" className="w-4 h-4" />
+                      </button>
                       <button onClick={() => removeTransaction(tx.id)} className="icon-btn h-8 w-8 hover:text-neg" aria-label="Delete">
                         <Icon name="x" className="w-4 h-4" />
                       </button>
