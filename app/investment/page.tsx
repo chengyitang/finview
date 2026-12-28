@@ -19,6 +19,12 @@ const features = [
     desc: "Calculate vested and unvested RSU value for Amazon, Google, Meta, NVIDIA, and more. Supports custom companies and multiple grants.",
     icon: "📈",
   },
+  {
+    title: "Performance vs VOO",
+    href: "/investment/performance",
+    desc: "All accounts combined — brokerage, 401(k), HSA, IRA, crypto, vested RSUs. XIRR and TWR against VOO with the same cash flows.",
+    icon: "🏁",
+  },
 ];
 
 export default function InvestmentPage() {

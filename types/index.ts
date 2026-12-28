@@ -94,7 +94,7 @@ export interface IncomeEntry {
 // Expense types
 export type ExpenseCategory =
   "Housing" | "Food" | "Transport" | "Healthcare" |
-  "Entertainment" | "Subscriptions" | "Education" | "Shopping" | "Personal" | "Other";
+  "Entertainment" | "Subscriptions" | "Education" | "Shopping" | "Travel" | "Other";
 
 export interface ExpenseEntry {
   id: string;
@@ -140,6 +140,9 @@ export interface RetirementAccount {
   contributions: number;
   employerMatch?: number;
   balance: number;
+  // HSA only: the invested portion (excludes the cash sleeve kept for spending).
+  investedBalance?: number;   // end-of-period invested balance
+  investedInflow?: number;    // net cash moved from HSA cash into investments this period
   notes: string;
 }
 

@@ -25,6 +25,8 @@ const EMPTY_FORM = {
   contributions: "",
   employerMatch: "",
   balance: "",
+  investedBalance: "",
+  investedInflow: "",
   notes: "",
 };
 
@@ -68,6 +70,10 @@ export default function RetirementPage() {
       contributions: parseFloat(form.contributions) || 0,
       employerMatch: parseFloat(form.employerMatch) || 0,
       balance: parseFloat(form.balance) || 0,
+      ...(meta.type === "HSA" && form.investedBalance !== "" && {
+        investedBalance: parseFloat(form.investedBalance) || 0,
+        investedInflow: parseFloat(form.investedInflow) || 0,
+      }),
       notes: form.notes,
     };
     const updated = sortEntries([...filtered, entry]);
@@ -86,6 +92,8 @@ export default function RetirementPage() {
       contributions: e.contributions.toString(),
       employerMatch: (e.employerMatch ?? 0).toString(),
       balance: e.balance.toString(),
+      investedBalance: e.investedBalance?.toString() ?? "",
+      investedInflow: e.investedInflow?.toString() ?? "",
       notes: e.notes,
     });
     setEditingId(e.id);
@@ -192,6 +200,24 @@ export default function RetirementPage() {
                   onChange={(e) => setForm((f) => ({ ...f, balance: e.target.value }))}
                   className={INPUT} />
               </div>
+              {meta.type === "HSA" && (
+                <>
+                  <div>
+                    <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                      Invested balance (end of {form.isMonthly ? "month" : "year"})
+                    </label>
+                    <input type="number" placeholder="Optional" value={form.investedBalance}
+                      onChange={(e) => setForm((f) => ({ ...f, investedBalance: e.target.value }))}
+                      className={INPUT} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Moved into investments (net)</label>
+                    <input type="number" placeholder="0" value={form.investedInflow}
+                      onChange={(e) => setForm((f) => ({ ...f, investedInflow: e.target.value }))}
+                      className={INPUT} />
+                  </div>
+                </>
+              )}
               <div>
                 <label className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Notes</label>
                 <input type="text" placeholder="Optional" value={form.notes}
@@ -223,6 +249,7 @@ export default function RetirementPage() {
               <th className="text-right px-4 py-3">Contributions</th>
               {meta.type === "401k" && <th className="text-right px-4 py-3">Employer Match</th>}
               <th className="text-right px-4 py-3">Balance</th>
+              {meta.type === "HSA" && <th className="text-right px-4 py-3">Invested</th>}
               <th className="text-left px-4 py-3">Notes</th>
               <th className="px-4 py-3"></th>
             </tr>
@@ -230,7 +257,7 @@ export default function RetirementPage() {
           <tbody>
             {entries.length === 0 ? (
               <tr>
-                <td colSpan={meta.type === "401k" ? 6 : 5} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">
+                <td colSpan={meta.type === "401k" || meta.type === "HSA" ? 6 : 5} className="px-4 py-8 text-center text-zinc-400 dark:text-zinc-500">
                   No records yet.
                 </td>
               </tr>
@@ -247,6 +274,11 @@ export default function RetirementPage() {
                   </td>
                 )}
                 <td className="px-4 py-3 text-right font-mono">{fmt(e.balance)}</td>
+                {meta.type === "HSA" && (
+                  <td className="px-4 py-3 text-right font-mono">
+                    {e.investedBalance !== undefined ? fmt(e.investedBalance) : "—"}
+                  </td>
+                )}
                 <td className="px-4 py-3 text-zinc-500 dark:text-zinc-400 text-xs">{e.notes}</td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   <button onClick={() => startEdit(e)}
