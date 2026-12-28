@@ -349,7 +349,20 @@ export default function RSUPage() {
     row[e.vested ? "Vested" : "Upcoming"] += e.value;
     scheduleMap.set(k, row);
   }
-  const schedule = [...scheduleMap.values()];
+  // Fill empty periods so the axis spaces time evenly.
+  const schedule: { period: string; Vested: number; Upcoming: number }[] = [];
+  if (years.length) {
+    const lo = Math.min(...years), hi = Math.max(...years);
+    for (let y = lo; y <= hi; y++) {
+      for (const q of byQuarter ? [1, 2, 3, 4] : [0]) {
+        const k = byQuarter ? `${y} Q${q}` : String(y);
+        schedule.push(scheduleMap.get(k) ?? { period: k, Vested: 0, Upcoming: 0 });
+      }
+    }
+    // Trim empty leading/trailing quarters.
+    while (schedule.length > 1 && !schedule[0].Vested && !schedule[0].Upcoming) schedule.shift();
+    while (schedule.length > 1 && !schedule[schedule.length - 1].Vested && !schedule[schedule.length - 1].Upcoming) schedule.pop();
+  }
   const nowPeriod = periodKey(formatDateISO(new Date()));
 
   const selectedCompany = allCompanies.find((c) => c.id === selectedCompanyId);
