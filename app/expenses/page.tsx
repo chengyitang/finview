@@ -1,19 +1,20 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ExpenseEntry, ExpenseCategory } from "@/types";
+import { ExpenseEntry, ExpenseCategory, IncomeEntry, RetirementAccount } from "@/types";
 import { loadExpenses, saveExpenses, loadIncome, loadRetirement } from "@/lib/storage";
+import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
 import { buildExpenseMarkdown, buildExpenseCSV, downloadFile, filterByRange, ymLabel, YearMonth } from "@/lib/expenseReport";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  Cell, ResponsiveContainer,
+  Cell, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 
 const CATEGORIES: ExpenseCategory[] = [
-"Housing", "Food", "Transport", "Healthcare",
-"Entertainment", "Subscriptions", "Education", "Shopping", "Travel", "Other",
+  "Housing", "Food", "Transport", "Healthcare",
+  "Entertainment", "Subscriptions", "Education", "Shopping", "Travel", "Other",
 ];
 
 const SUBCATEGORIES: Record<ExpenseCategory, string[]> = {
@@ -29,54 +30,72 @@ const SUBCATEGORIES: Record<ExpenseCategory, string[]> = {
   Other:         ["Other"],
 };
 
-const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
-  Housing:"#3b82f6",
-  Food:"#22d3ee",
-  Transport:"#f59e0b",
-  Healthcare:"#10b981",
-  Entertainment: "#f43f5e",
-  Subscriptions: "#8b5cf6",
-  Education:"#14b8a6",
-  Shopping:"#fb923c",
-  Travel:"#a78bfa",
-  Other:"#71717a",
+// Ten categories is too many for distinct hues, so categories get a short
+// glyph instead of a color; bar length carries the amount.
+const CATEGORY_GLYPH: Record<ExpenseCategory, string> = {
+  Housing: "🏠", Food: "🍽", Transport: "🚗", Healthcare: "🩺", Entertainment: "🎟",
+  Subscriptions: "🔁", Education: "📚", Shopping: "🛍", Travel: "✈️", Other: "•",
 };
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
 
-const INPUT = "input";
-
 const fmt = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const kFmt = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : `${v}`);
+const sum = (es: ExpenseEntry[]) => es.reduce((s, e) => s + e.amountUSD, 0);
+const pctChange = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null);
+
+const EMPTY_FORM = {
+  year: CURRENT_YEAR,
+  month: CURRENT_MONTH,
+  category: "Housing" as ExpenseCategory,
+  subCategory: SUBCATEGORIES["Housing"][0],
+  description: "",
+  amountUSD: "",
+};
+
+function PencilIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
 
 export default function ExpensesPage() {
+  const { hideValues } = useLayout();
+  const m = (s: string) => (hideValues ? "••••" : s);
   const [entries, setEntries] = useState<ExpenseEntry[]>([]);
+  const [income, setIncome] = useState<IncomeEntry[]>([]);
+  const [retirement, setRetirement] = useState<RetirementAccount[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [filterYear, setFilterYear] = useState(CURRENT_YEAR);
+  const [filterMonth, setFilterMonth] = useState<number>(0);
   const [filterCategory, setFilterCategory] = useState<ExpenseCategory | "All">("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [drillCat, setDrillCat] = useState<ExpenseCategory | null>(null);
-  const [filterMonth, setFilterMonth] = useState<number>(0);
-  const [page, setPage] = useState(1);
+  const [openCat, setOpenCat] = useState<ExpenseCategory | null>(null);
+  // null = default view: only the most recent month is open.
+  const [expanded, setExpanded] = useState<Set<number> | null>(null);
   const [showExport, setShowExport] = useState(false);
   const [exportFrom, setExportFrom] = useState<YearMonth>({ year: CURRENT_YEAR, month: 1 });
   const [exportTo, setExportTo] = useState<YearMonth>({ year: CURRENT_YEAR, month: CURRENT_MONTH });
   const [exportFormat, setExportFormat] = useState<"md" | "csv">("md");
   const [copied, setCopied] = useState(false);
-  const [form, setForm] = useState({
-    year: CURRENT_YEAR,
-    month: CURRENT_MONTH,
-    category: "Housing" as ExpenseCategory,
-    subCategory: SUBCATEGORIES["Housing"][0],
-    description: "",
-    amountUSD: "",
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
 
   useEffect(() => {
-    setEntries(loadExpenses());
+    queueMicrotask(() => {
+      setEntries(loadExpenses());
+      setIncome(loadIncome());
+      setRetirement(loadRetirement());
+      setLoaded(true);
+    });
   }, []);
 
   function handleCategoryChange(cat: ExpenseCategory) {
@@ -86,6 +105,7 @@ export default function ExpensesPage() {
   function startEdit(entry: ExpenseEntry) {
     setEditingId(entry.id);
     setShowForm(true);
+    setShowExport(false);
     setForm({
       year: entry.year,
       month: entry.month,
@@ -94,27 +114,28 @@ export default function ExpensesPage() {
       description: entry.description,
       amountUSD: String(entry.amountUSD),
     });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function cancelEdit() {
+  function closeForm() {
     setEditingId(null);
-    setForm({ year: CURRENT_YEAR, month: CURRENT_MONTH, category: "Housing", subCategory: SUBCATEGORIES["Housing"][0], description: "", amountUSD: "" });
+    setShowForm(false);
+    setForm(EMPTY_FORM);
   }
 
   function saveEntry() {
     if (!form.amountUSD || isNaN(Number(form.amountUSD))) return;
+    const byDate = (a: ExpenseEntry, b: ExpenseEntry) => (a.year !== b.year ? b.year - a.year : b.month - a.month);
     if (editingId) {
       const updated = entries
         .map((e) => e.id === editingId
           ? { ...e, year: form.year, month: form.month, category: form.category, subCategory: form.subCategory || undefined, description: form.description, amountUSD: parseFloat(form.amountUSD) }
           : e
         )
-        .sort((a, b) => a.year !== b.year ? b.year - a.year : b.month - a.month);
+        .sort(byDate);
       setEntries(updated);
       saveExpenses(updated);
-      setEditingId(null);
-      setShowForm(false);
-      setForm({ year: CURRENT_YEAR, month: CURRENT_MONTH, category: "Housing", subCategory: SUBCATEGORIES["Housing"][0], description: "", amountUSD: "" });
+      closeForm();
     } else {
       const entry: ExpenseEntry = {
         id: crypto.randomUUID(),
@@ -125,11 +146,10 @@ export default function ExpensesPage() {
         description: form.description,
         amountUSD: parseFloat(form.amountUSD),
       };
-      const updated = [...entries, entry].sort((a, b) =>
-        a.year !== b.year ? b.year - a.year : b.month - a.month
-      );
+      const updated = [...entries, entry].sort(byDate);
       setEntries(updated);
       saveExpenses(updated);
+      setFilterYear(form.year);
       setForm((f) => ({ ...f, description: "", amountUSD: "" }));
     }
   }
@@ -155,7 +175,7 @@ export default function ExpensesPage() {
 
   function buildExport() {
     return exportFormat === "md"
-      ? buildExpenseMarkdown({ entries, income: loadIncome(), from: exportFrom, to: exportTo })
+      ? buildExpenseMarkdown({ entries, income, from: exportFrom, to: exportTo })
       : buildExpenseCSV({ entries, from: exportFrom, to: exportTo });
   }
 
@@ -180,29 +200,50 @@ export default function ExpensesPage() {
     saveExpenses(updated);
   }
 
-  const yearEntries = entries.filter((e) => e.year === filterYear);
-  const periodEntries = yearEntries.filter((e) => filterMonth === 0 || e.month === filterMonth);
-  const thisMonthTotal = entries
-    .filter((e) => e.year === CURRENT_YEAR && e.month === CURRENT_MONTH)
-    .reduce((s, e) => s + e.amountUSD, 0);
-  const yearTotal = yearEntries.reduce((s, e) => s + e.amountUSD, 0);
+  function toggleMonth(month: number, current: Set<number>) {
+    const next = new Set(current);
+    if (next.has(month)) next.delete(month);
+    else next.add(month);
+    setExpanded(next);
+  }
 
-  const byCategory = CATEGORIES.map((cat) => ({
-    cat,
-    total: periodEntries.filter((e) => e.category === cat).reduce((s, e) => s + e.amountUSD, 0),
-  }));
+  function pickYear(y: number) {
+    setFilterYear(y);
+    setFilterMonth(0);
+    setOpenCat(null);
+    setExpanded(null);
+  }
+
+  function pickMonth(mo: number) {
+    setFilterMonth(mo === filterMonth ? 0 : mo);
+    setOpenCat(null);
+    setExpanded(null);
+  }
+
+  // ── Numbers ──
+  const years = Array.from(new Set([CURRENT_YEAR, ...entries.map((e) => e.year)])).sort((a, b) => b - a);
+  const yearEntries = entries.filter((e) => e.year === filterYear);
+  const prevYearEntries = entries.filter((e) => e.year === filterYear - 1);
+  const periodEntries = yearEntries.filter((e) => filterMonth === 0 || e.month === filterMonth);
+  const yearTotal = sum(yearEntries);
+  const periodTotal = sum(periodEntries);
+
+  const thisMonthTotal = sum(entries.filter((e) => e.year === CURRENT_YEAR && e.month === CURRENT_MONTH));
+  const lastMonthKey = CURRENT_MONTH === 1 ? { y: CURRENT_YEAR - 1, mo: 12 } : { y: CURRENT_YEAR, mo: CURRENT_MONTH - 1 };
+  const lastMonthTotal = sum(entries.filter((e) => e.year === lastMonthKey.y && e.month === lastMonthKey.mo));
+  const momChange = pctChange(thisMonthTotal, lastMonthTotal);
+
+  const latestMonth = yearEntries.reduce((mx, e) => Math.max(mx, e.month), 0);
+  const prevSamePeriod = sum(prevYearEntries.filter((e) => e.month <= latestMonth));
+  const yoy = pctChange(yearTotal, prevSamePeriod);
 
   const monthsWithData = new Set(yearEntries.map((e) => e.month)).size;
   const avgMonthly = monthsWithData > 0 ? yearTotal / monthsWithData : 0;
 
-  const incomeEntries = loadIncome();
-  const yearIncome = incomeEntries
-    .filter((e) => e.year === filterYear)
-    .reduce((s, e) => s + e.amountUSD, 0);
-
   // 401k + HSA contributions are savings that never reach take-home pay,
   // so include them in the income base for an accurate savings rate.
-  const retirementEntries = loadRetirement().filter((e) => e.year === filterYear);
+  const yearIncome = income.filter((e) => e.year === filterYear).reduce((s, e) => s + e.amountUSD, 0);
+  const retirementEntries = retirement.filter((e) => e.year === filterYear);
   const year401k = retirementEntries
     .filter((e) => e.type === "401k")
     .reduce((s, e) => s + e.contributions + (e.employerMatch ?? 0), 0);
@@ -210,45 +251,36 @@ export default function ExpensesPage() {
     .filter((e) => e.type === "HSA")
     .reduce((s, e) => s + e.contributions, 0);
   const yearRetirement = year401k + yearHSA;
-
   const totalIncome = yearIncome + yearRetirement;
   const savingsRate = totalIncome > 0 ? ((totalIncome - yearTotal) / totalIncome) * 100 : null;
 
   const monthlyData = MONTHS.map((label, i) => ({
     label,
-    total: yearEntries.filter((e) => e.month === i + 1).reduce((s, e) => s + e.amountUSD, 0),
+    month: i + 1,
+    total: sum(yearEntries.filter((e) => e.month === i + 1)),
   }));
 
-  const pieData = byCategory.filter((c) => c.total > 0).map((c) => ({ name: c.cat, value: c.total }));
-  const pieTotalValue = pieData.reduce((s, p) => s + p.value, 0);
+  const byCategory = CATEGORIES
+    .map((cat) => {
+      const items = periodEntries.filter((e) => e.category === cat);
+      const subs = Object.entries(
+        items.reduce<Record<string, number>>((acc, e) => {
+          const sub = e.subCategory ?? "Other";
+          acc[sub] = (acc[sub] ?? 0) + e.amountUSD;
+          return acc;
+        }, {})
+      ).sort((a, b) => b[1] - a[1]);
+      return { cat, total: sum(items), count: items.length, subs };
+    })
+    .filter((c) => c.total > 0)
+    .sort((a, b) => b.total - a.total);
+  const maxCat = byCategory[0]?.total ?? 0;
+  const periodLabel = filterMonth ? `${MONTHS_LONG[filterMonth - 1]} ${filterYear}` : String(filterYear);
 
-  const years = Array.from(new Set([CURRENT_YEAR, ...entries.map((e) => e.year)])).sort((a, b) => b - a);
-
-  // Subcategory drill-down
-  const catsWithData = CATEGORIES.filter((cat) =>
-    periodEntries.some((e) => e.category === cat)
-  );
-  const topCat = byCategory.reduce((best, c) => (c.total > best.total ? c : best), { cat: "Other" as ExpenseCategory, total: 0 });
-  const activeDrillCat = drillCat ?? (topCat.total > 0 ? topCat.cat : null);
-  const DRILL_COLORS = ["#6366f1", "#22d3ee", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6", "#fb923c", "#14b8a6"];
-  const drillData = activeDrillCat
-    ? Object.entries(
-        periodEntries
-          .filter((e) => e.category === activeDrillCat)
-          .reduce<Record<string, number>>((acc, e) => {
-            const sub = e.subCategory ?? "Other";
-            acc[sub] = (acc[sub] ?? 0) + e.amountUSD;
-            return acc;
-          }, {})
-      )
-        .map(([name, value]) => ({ name, value }))
-        .sort((a, b) => b.value - a.value)
-    : [];
-  const drillTotal = drillData.reduce((s, d) => s + d.value, 0);
-
-  // Table: year → month → category → search → pagination
+  // ── Entries list ──
   const q = searchQuery.trim().toLowerCase();
-  const tableEntries = periodEntries
+  const filtering = !!q || filterCategory !== "All";
+  const listEntries = periodEntries
     .filter((e) => filterCategory === "All" || e.category === filterCategory)
     .filter((e) =>
       !q ||
@@ -256,416 +288,355 @@ export default function ExpensesPage() {
       (e.subCategory ?? "").toLowerCase().includes(q) ||
       e.category.toLowerCase().includes(q)
     );
+  const byMonth = Array.from(new Set(listEntries.map((e) => e.month)))
+    .sort((a, b) => b - a)
+    .map((month) => {
+      const items = listEntries.filter((e) => e.month === month).sort((a, b) => b.amountUSD - a.amountUSD);
+      return { month, items, total: sum(items) };
+    });
+  const openMonths = filtering || filterMonth
+    ? new Set(byMonth.map((g) => g.month))
+    : expanded ?? new Set(byMonth.length ? [byMonth[0].month] : []);
+  const allOpen = byMonth.length > 0 && byMonth.every((g) => openMonths.has(g.month));
 
   const exportRangeInvalid =
     exportFrom.year * 12 + exportFrom.month > exportTo.year * 12 + exportTo.month;
   const exportEntries = exportRangeInvalid ? [] : filterByRange(entries, exportFrom, exportTo);
 
-  const PAGE_SIZE = 15;
-  const totalPages = Math.max(1, Math.ceil(tableEntries.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageEntries = tableEntries.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
   return (
-    <div className="page max-w-5xl">
-      <h1 className="page-title">Expenses</h1>
-      <p className="page-sub mb-6 sm:mb-8">
-        Track monthly spending by category. All amounts in USD.
-      </p>
+    <div className="page max-w-6xl">
+      <div className="mb-6 sm:mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="page-title">Expenses</h1>
+          <p className="page-sub">Where the money goes, month by month. All amounts in USD.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented max-w-full overflow-x-auto">
+            {years.map((y) => (
+              <button key={y} onClick={() => pickYear(y)} data-active={filterYear === y}>{y}</button>
+            ))}
+          </div>
+          <button onClick={() => { setShowExport(!showExport); setShowForm(false); }} className="btn-secondary">
+            <Icon name="download" className="w-4 h-4" />Export
+          </button>
+          <button onClick={() => { if (showForm) closeForm(); else { setShowForm(true); setShowExport(false); } }} className="btn-primary">
+            <Icon name="plus" className="w-4 h-4" />Add expense
+          </button>
+        </div>
+      </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
-        <KPICard label={`${MONTHS[CURRENT_MONTH - 1]} Spending`} value={fmt(thisMonthTotal)} />
-        <KPICard label={`${filterYear} Total`} value={fmt(yearTotal)} />
-        <KPICard label="Avg Monthly" value={avgMonthly > 0 ? fmt(avgMonthly) : "—"} />
+      {/* Add / edit */}
+      {showForm && (
+        <section className="card p-5 sm:p-6 mb-6">
+          <div className="flex items-center justify-between mb-4">
+            <p className="card-title">{editingId ? "Edit expense" : "Add expense"}</p>
+            <button onClick={closeForm} className="icon-btn h-8 w-8" aria-label="Close">
+              <Icon name="x" className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div>
+              <label className="label">Month</label>
+              <select value={form.month} onChange={(e) => setForm((f) => ({ ...f, month: +e.target.value }))} className="input">
+                {MONTHS.map((mo, i) => <option key={mo} value={i + 1}>{mo}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Year</label>
+              <input type="number" value={form.year} onChange={(e) => setForm((f) => ({ ...f, year: +e.target.value }))} className="input" />
+            </div>
+            <div className="col-span-2 md:col-span-1">
+              <label className="label">Amount (USD)</label>
+              <input type="number" inputMode="decimal" placeholder="1500" value={form.amountUSD}
+                onChange={(e) => setForm((f) => ({ ...f, amountUSD: e.target.value }))}
+                onKeyDown={(e) => e.key === "Enter" && saveEntry()} className="input" />
+            </div>
+            <div>
+              <label className="label">Category</label>
+              <select value={form.category} onChange={(e) => handleCategoryChange(e.target.value as ExpenseCategory)} className="input">
+                {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Subcategory</label>
+              <select value={form.subCategory} onChange={(e) => setForm((f) => ({ ...f, subCategory: e.target.value }))} className="input">
+                {SUBCATEGORIES[form.category].map((s) => <option key={s}>{s}</option>)}
+              </select>
+            </div>
+            <div className="col-span-2 md:col-span-1">
+              <label className="label">Description</label>
+              <input type="text" placeholder="e.g. Monthly rent" value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                onKeyDown={(e) => e.key === "Enter" && saveEntry()} className="input" />
+            </div>
+          </div>
+          <div className="flex gap-2 mt-4">
+            <button onClick={saveEntry} className="btn-primary">{editingId ? "Save changes" : "Add"}</button>
+            {editingId && <button onClick={closeForm} className="btn-secondary">Cancel</button>}
+          </div>
+        </section>
+      )}
+
+      {/* Export */}
+      {showExport && (
+        <section className="card p-5 sm:p-6 mb-6">
+          <div className="flex items-center justify-between mb-1">
+            <p className="card-title">Export report</p>
+            <button onClick={() => setShowExport(false)} className="icon-btn h-8 w-8" aria-label="Close">
+              <Icon name="x" className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-xs text-muted mb-4">
+            Markdown includes summaries, category and subcategory breakdowns, monthly trends and every transaction, ready to paste into an AI assistant.
+          </p>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {([
+              ["month", "This month"], ["3m", "Last 3 months"], ["12m", "Last 12 months"],
+              ["ytd", "Year to date"], ["lastYear", `${CURRENT_YEAR - 1}`], ["all", "All time"],
+            ] as const).map(([key, label]) => (
+              <button key={key} onClick={() => setExportPreset(key)} className="btn-secondary btn-sm">{label}</button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {([["From", exportFrom, setExportFrom], ["To", exportTo, setExportTo]] as const).map(([label, ym, setYm]) => (
+              <div key={label} className="contents">
+                <div>
+                  <label className="label">{label} month</label>
+                  <select value={ym.month} onChange={(e) => setYm({ ...ym, month: +e.target.value })} className="input">
+                    {MONTHS.map((mo, i) => <option key={mo} value={i + 1}>{mo}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">{label} year</label>
+                  <input type="number" value={ym.year} onChange={(e) => setYm({ ...ym, year: +e.target.value })} className="input" />
+                </div>
+              </div>
+            ))}
+            <div className="col-span-2 sm:col-span-1">
+              <label className="label">Format</label>
+              <div className="segmented w-full">
+                <button className="flex-1" data-active={exportFormat === "md"} onClick={() => setExportFormat("md")}>Markdown</button>
+                <button className="flex-1" data-active={exportFormat === "csv"} onClick={() => setExportFormat("csv")}>CSV</button>
+              </div>
+            </div>
+          </div>
+          {exportRangeInvalid ? (
+            <p className="text-xs text-neg mt-3">“From” must be on or before “To”.</p>
+          ) : (
+            <p className="text-xs text-subtle mt-3">
+              {ymLabel(exportFrom)} – {ymLabel(exportTo)} · {exportEntries.length} entr{exportEntries.length === 1 ? "y" : "ies"} · {m(fmt(sum(exportEntries)))}
+            </p>
+          )}
+          <div className="flex gap-2 mt-4">
+            <button onClick={downloadExport} disabled={exportRangeInvalid} className="btn-primary disabled:opacity-40">
+              <Icon name="download" className="w-4 h-4" />Download
+            </button>
+            <button onClick={copyExport} disabled={exportRangeInvalid} className="btn-secondary disabled:opacity-40">
+              {copied ? <><Icon name="check" className="w-4 h-4" />Copied</> : "Copy to clipboard"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <KPICard label={`${MONTHS_LONG[CURRENT_MONTH - 1]} so far`} value={fmt0(thisMonthTotal)} icon="expenses"
+          sub={momChange != null ? `${momChange >= 0 ? "+" : "−"}${Math.abs(momChange).toFixed(0)}% vs ${MONTHS[lastMonthKey.mo - 1]} (${m(fmt0(lastMonthTotal))})` : undefined} />
+        <KPICard label={`Total ${filterYear}`} value={fmt0(yearTotal)}
+          sub={yoy != null && latestMonth ? `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy).toFixed(1)}% vs ${filterYear - 1} (Jan–${MONTHS[latestMonth - 1]})` : undefined} />
+        <KPICard label="Average month" value={avgMonthly > 0 ? fmt0(avgMonthly) : "—"}
+          sub={monthsWithData ? `over ${monthsWithData} month${monthsWithData === 1 ? "" : "s"} with spending` : undefined} />
         <KPICard
-          label={`${filterYear} Savings Rate`}
+          label={`Savings rate ${filterYear}`}
           value={savingsRate !== null ? `${savingsRate.toFixed(1)}%` : "—"}
           positive={savingsRate !== null && savingsRate >= 20}
           negative={savingsRate !== null && savingsRate < 0}
           sub={savingsRate !== null
-            ? `${fmt(totalIncome)} income${yearRetirement > 0 ? ` (incl. ${fmt(yearRetirement)} 401k/HSA)` : ""}`
-            : "Add income data"}
+            ? `of ${fmt0(totalIncome)} income${yearRetirement > 0 ? `, incl. ${fmt0(yearRetirement)} 401(k)/HSA` : ""}`
+            : "Add income to see this"}
         />
       </div>
 
-      {(monthlyData.some((d) => d.total > 0) || pieData.length > 0) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-          {monthlyData.some((d) => d.total > 0) && (
-            <div className="card p-4">
-              <p className="text-sm font-medium mb-3 text-muted">
-                Monthly Spending — {filterYear}
-              </p>
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={monthlyData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                  <XAxis dataKey="label" tick={{ fill: "#71717a", fontSize: 11 }} />
-                  <YAxis tick={{ fill: "#71717a", fontSize: 11 }}
-                    tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
-                  <Tooltip formatter={(v) => [fmt(Number(v)), "Spending"]} labelStyle={{ color: "#111" }} />
-                  <Bar dataKey="total" fill="#f43f5e" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-5 lg:items-start mb-6">
+        {/* Monthly chart */}
+        <section className="card p-5 sm:p-6 lg:col-span-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="card-title">Monthly spending · {filterYear}</p>
+              <p className="text-xs text-subtle mt-0.5">Tap a month to focus on it.</p>
             </div>
-          )}
-          {pieData.length > 0 && (
-            <div className="card p-4">
-              <p className="text-sm font-medium mb-3 text-muted">
-                Category Breakdown — {filterYear}
-              </p>
-              <ResponsiveContainer width="100%" height={Math.max(180, pieData.length * 32)}>
-                <BarChart data={pieData} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: "#71717a", fontSize: 11 }}
-                    tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
-                  <YAxis type="category" dataKey="name" width={100} tick={{ fill: "#71717a", fontSize: 11 }} />
-                  <Tooltip
-                    formatter={(value, name) => {
-                      const pct = pieTotalValue > 0 ? ((Number(value) / pieTotalValue) * 100).toFixed(1) : "0.0";
-                      return [`${fmt(Number(value))} (${pct}%)`, name];
-                    }}
-                    labelStyle={{ color: "#111" }}
-                  />
-                  <Bar dataKey="value" radius={[0, 3, 3, 0]}>
-                    {pieData.map((entry, i) => (
-                      <Cell key={i} fill={CATEGORY_COLORS[entry.name as ExpenseCategory] ?? "#71717a"} />
+            {filterMonth > 0 && (
+              <button onClick={() => pickMonth(0)} className="chip-accent">
+                {MONTHS[filterMonth - 1]}<Icon name="x" className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          {yearTotal > 0 ? (
+            <div className="h-60 sm:h-72 -ml-2 mt-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={monthlyData} margin={{ top: 16, right: 30, bottom: 0, left: 0 }}>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
+                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+                  <Tooltip cursor={{ fill: "var(--surface-2)" }} formatter={(v) => [m(fmt(Number(v))), "Spent"]} />
+                  {avgMonthly > 0 && (
+                    <ReferenceLine y={avgMonthly} stroke="var(--muted)" strokeDasharray="4 4"
+                      label={{ value: "avg", position: "right", fill: "var(--muted)", fontSize: 11 }} />
+                  )}
+                  <Bar dataKey="total" maxBarSize={36} radius={[4, 4, 0, 0]} className="cursor-pointer"
+                    onClick={(d) => { const mo = (d as unknown as { month?: number }).month; if (mo) pickMonth(mo); }}>
+                    {monthlyData.map((d) => (
+                      <Cell key={d.month} fill="var(--series-1)"
+                        fillOpacity={filterMonth === 0 || filterMonth === d.month ? 1 : 0.3} />
                     ))}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Subcategory drill-down */}
-      {catsWithData.length > 0 && (
-        <div className="card p-4 mb-6">
-          <div className="mb-3">
-            <p className="text-sm font-medium text-muted">Subcategory Breakdown</p>
-          </div>
-
-          {/* Category pills */}
-          <div className="flex flex-wrap gap-2 mb-4">
-            {catsWithData.map((cat) => (
-              <button key={cat} onClick={() => setDrillCat(cat)}
-                className={`px-3 py-1 text-xs font-medium rounded-full border transition-colors ${
-                  activeDrillCat === cat
-                    ? "text-white border-transparent"
-                    : "border-line-strong text-muted hover:bg-surface-2"
-                }`}
-                style={activeDrillCat === cat ? { backgroundColor: CATEGORY_COLORS[cat] } : {}}>
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          {/* Chart */}
-          {drillData.length === 0 ? (
-            <p className="text-sm text-subtle text-center py-8">No subcategory data for {activeDrillCat}.</p>
           ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={drillData} margin={{ top: 4, right: 8, left: 0, bottom: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" className="" />
-                <XAxis dataKey="name" tick={{ fill: "#71717a", fontSize: 11 }} angle={-35} textAnchor="end" interval={0} />
-                <YAxis tick={{ fill: "#71717a", fontSize: 11 }}
-                  tickFormatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
-                <Tooltip formatter={(v) => [fmt(Number(v)), "Amount"]} labelStyle={{ color: "#111" }} />
-                <Bar dataKey="value" radius={[3, 3, 0, 0]}>
-                  {drillData.map((_, i) => (
-                    <Cell key={i} fill={DRILL_COLORS[i % DRILL_COLORS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-
-          {/* Summary legend */}
-          {drillData.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-              {drillData.map((d, i) => (
-                <span key={d.name} className="flex items-center gap-1.5 text-xs text-muted">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: DRILL_COLORS[i % DRILL_COLORS.length] }} />
-                  {d.name}: {fmt(d.value)}
-                </span>
-              ))}
+            <div className="mt-4 grid h-60 place-items-center rounded-2xl border border-dashed border-line text-xs text-subtle">
+              {loaded ? `No spending logged for ${filterYear}.` : "Loading…"}
             </div>
           )}
-        </div>
-      )}
+        </section>
 
-      {/* Add / Edit Entry Form */}
-      <div className="card mb-6 overflow-hidden">
-        <button
-          onClick={() => { if (editingId) cancelEdit(); setShowForm(!showForm); }}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
-        >
-          <span className="font-semibold text-sm">{editingId ? "Edit Entry" : "Add Entry"}</span>
-          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showForm ? "rotate-180" : ""}`} />
-        </button>
-        {showForm && (
-          <div className="px-5 pb-5 border-t border-line pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs text-muted mb-1 block">Year</label>
-                <input type="number" value={form.year}
-                  onChange={(e) => setForm((f) => ({ ...f, year: +e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Month</label>
-                <select value={form.month}
-                  onChange={(e) => setForm((f) => ({ ...f, month: +e.target.value }))}
-                  className={INPUT}>
-                  {MONTHS.map((m, i) => (
-                    <option key={m} value={i + 1}>{m}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Category</label>
-                <select value={form.category}
-                  onChange={(e) => handleCategoryChange(e.target.value as ExpenseCategory)}
-                  className={INPUT}>
-                  {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Subcategory</label>
-                <select value={form.subCategory}
-                  onChange={(e) => setForm((f) => ({ ...f, subCategory: e.target.value }))}
-                  className={INPUT}>
-                  {SUBCATEGORIES[form.category].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="col-span-1 sm:col-span-2 md:col-span-1">
-                <label className="text-xs text-muted mb-1 block">Description</label>
-                <input type="text" placeholder="e.g. Monthly rent" value={form.description}
-                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                  className={INPUT} />
-              </div>
-              <div>
-                <label className="text-xs text-muted mb-1 block">Amount (USD)</label>
-                <input type="number" placeholder="1500" value={form.amountUSD}
-                  onChange={(e) => setForm((f) => ({ ...f, amountUSD: e.target.value }))}
-                  className={INPUT} />
-              </div>
-            </div>
-            <div className="flex gap-2 mt-3">
-              <button onClick={saveEntry}
-                className="btn-primary">
-                {editingId ? "Save Changes" : "Add"}
-              </button>
-              {editingId && (
-                <button onClick={cancelEdit}
-                  className="bg-surface-2 hover:bg-surface-3 text-fg/90 px-4 py-2 rounded-lg text-sm">
-                  Cancel
-                </button>
-              )}
-            </div>
+        {/* Category breakdown */}
+        <section className="card p-5 sm:p-6 lg:col-span-2">
+          <div className="flex items-baseline justify-between gap-3 mb-4">
+            <p className="card-title">Where it went</p>
+            <p className="text-xs text-subtle">{periodLabel}</p>
           </div>
-        )}
+          {byCategory.length === 0 ? (
+            <p className="text-xs text-subtle">Nothing to break down yet.</p>
+          ) : (
+            <>
+              <ul className="space-y-1">
+                {byCategory.map((c) => {
+                  const open = openCat === c.cat;
+                  return (
+                    <li key={c.cat}>
+                      <button onClick={() => setOpenCat(open ? null : c.cat)}
+                        className="w-full rounded-xl px-2 py-2 -mx-2 text-left hover:bg-surface-2 transition-colors" aria-expanded={open}>
+                        <div className="flex items-center gap-2.5 text-sm">
+                          <span className="w-5 text-center text-base leading-none" aria-hidden>{CATEGORY_GLYPH[c.cat]}</span>
+                          <span className="flex-1 truncate">{c.cat}</span>
+                          <span className="tabular-nums font-medium">{m(fmt0(c.total))}</span>
+                          <span className="w-9 text-right text-xs text-subtle tabular-nums">{((c.total / periodTotal) * 100).toFixed(0)}%</span>
+                          <Icon name="chevronDown" className={`w-3.5 h-3.5 text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
+                        </div>
+                        <div className="ml-[30px] mr-6 mt-1.5 h-1.5 rounded-full bg-surface-3 overflow-hidden">
+                          <div className="h-full rounded-full bg-accent" style={{ width: `${(c.total / maxCat) * 100}%` }} />
+                        </div>
+                      </button>
+                      {open && (
+                        <ul className="ml-[30px] mr-6 mt-1 mb-3 space-y-2 border-l border-line pl-3">
+                          {c.subs.map(([name, v]) => (
+                            <li key={name} className="text-xs">
+                              <div className="flex justify-between gap-2">
+                                <span className="text-muted truncate">{name}</span>
+                                <span className="tabular-nums">{m(fmt0(v))}</span>
+                              </div>
+                              <div className="mt-1 h-1 rounded-full bg-surface-3 overflow-hidden">
+                                <div className="h-full rounded-full bg-accent/60" style={{ width: `${(v / c.total) * 100}%` }} />
+                              </div>
+                            </li>
+                          ))}
+                          <li>
+                            <button onClick={() => setFilterCategory(c.cat)} className="text-xs text-accent hover:underline">
+                              Show {c.count} {c.cat.toLowerCase()} entr{c.count === 1 ? "y" : "ies"} ↓
+                            </button>
+                          </li>
+                        </ul>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-4 pt-4 border-t border-line flex justify-between text-sm">
+                <span className="text-muted">Total</span>
+                <span className="font-semibold tabular-nums">{m(fmt0(periodTotal))}</span>
+              </div>
+            </>
+          )}
+        </section>
       </div>
 
-      {/* Export Report */}
-      <div className="card mb-6 overflow-hidden">
-        <button
-          onClick={() => setShowExport(!showExport)}
-          className="w-full flex items-center justify-between px-5 py-3 hover:bg-surface-2 transition-colors"
-        >
-          <span className="font-semibold text-sm">Export Report</span>
-          <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${showExport ? "rotate-180" : ""}`} />
-        </button>
-        {showExport && (
-          <div className="px-5 pb-5 border-t border-line pt-4">
-            <p className="text-xs text-muted mb-3">
-              Export expenses for a date range. Markdown includes summaries, category/subcategory breakdowns, monthly trends, and every transaction — ready to paste into an AI assistant for analysis.
-            </p>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {([
-                ["month", "This month"], ["3m", "Last 3 months"], ["12m", "Last 12 months"],
-                ["ytd", "Year to date"], ["lastYear", `${CURRENT_YEAR - 1}`], ["all", "All time"],
-              ] as const).map(([key, label]) => (
-                <button key={key} onClick={() => setExportPreset(key)}
-                  className="px-3 py-1 text-xs font-medium rounded-full border border-line-strong text-muted hover:bg-surface-2 transition-colors">
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {([["From", exportFrom, setExportFrom], ["To", exportTo, setExportTo]] as const).map(([label, ym, setYm]) => (
-                <div key={label} className="contents">
-                  <div>
-                    <label className="text-xs text-muted mb-1 block">{label} month</label>
-                    <select value={ym.month} onChange={(e) => setYm({ ...ym, month: +e.target.value })} className={INPUT}>
-                      {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted mb-1 block">{label} year</label>
-                    <input type="number" value={ym.year} onChange={(e) => setYm({ ...ym, year: +e.target.value })} className={INPUT} />
-                  </div>
-                </div>
-              ))}
-              <div className="col-span-2 sm:col-span-1">
-                <label className="text-xs text-muted mb-1 block">Format</label>
-                <select value={exportFormat} onChange={(e) => setExportFormat(e.target.value as "md" | "csv")} className={INPUT}>
-                  <option value="md">Markdown (AI-ready)</option>
-                  <option value="csv">CSV (raw)</option>
-                </select>
-              </div>
-            </div>
-            {exportRangeInvalid ? (
-              <p className="text-xs text-neg mt-3">“From” must be on or before “To”.</p>
-            ) : (
-              <p className="text-xs text-subtle mt-3">
-                {ymLabel(exportFrom)} – {ymLabel(exportTo)} · {exportEntries.length} entr{exportEntries.length === 1 ? "y" : "ies"} · {fmt(exportEntries.reduce((s, e) => s + e.amountUSD, 0))}
-              </p>
-            )}
-            <div className="flex gap-2 mt-3">
-              <button onClick={downloadExport} disabled={exportRangeInvalid}
-                className="bg-accent hover:bg-accent-hover disabled:opacity-40 disabled:cursor-default text-white px-4 py-2 rounded-lg text-sm font-medium">
-                Download
-              </button>
-              <button onClick={copyExport} disabled={exportRangeInvalid}
-                className="bg-surface-2 hover:bg-surface-3 disabled:opacity-40 disabled:cursor-default text-fg/90 px-4 py-2 rounded-lg text-sm">
-                {copied ? "Copied ✓" : "Copy to clipboard"}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Filters row */}
+      {/* Entries */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <span className="text-sm text-muted">Year:</span>
-        <select value={filterYear}
-          onChange={(e) => { setFilterYear(+e.target.value); setPage(1); }}
-          className="bg-surface-2 border border-line-strong rounded-lg px-3 py-1.5 text-sm text-fg">
-          {years.map((y) => <option key={y}>{y}</option>)}
-        </select>
-
-        <span className="text-sm text-muted ml-1">Month:</span>
-        <select value={filterMonth}
-          onChange={(e) => { setFilterMonth(+e.target.value); setPage(1); }}
-          className="bg-surface-2 border border-line-strong rounded-lg px-3 py-1.5 text-sm text-fg">
-          <option value={0}>All</option>
-          {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-        </select>
-
-        <span className="text-sm text-muted ml-1">Category:</span>
+        <h2 className="text-sm font-semibold mr-auto">Entries · {periodLabel}</h2>
         <select value={filterCategory}
-          onChange={(e) => { setFilterCategory(e.target.value as ExpenseCategory | "All"); setPage(1); }}
-          className="bg-surface-2 border border-line-strong rounded-lg px-3 py-1.5 text-sm text-fg">
-          <option value="All">All</option>
+          onChange={(e) => setFilterCategory(e.target.value as ExpenseCategory | "All")}
+          className="input w-auto! py-1.5!">
+          <option value="All">All categories</option>
           {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
         </select>
-
-        <div className="relative ml-auto">
+        <div className="relative">
           <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-subtle pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
           </svg>
-          <input
-            type="text"
-            placeholder="Search…"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
-            className="pl-7 pr-3 py-1.5 text-sm bg-surface-2 border border-line-strong rounded-lg text-fg w-32 focus:w-48 transition-all focus:outline-none focus:ring-1 focus:ring-accent"
-          />
+          <input type="text" placeholder="Search…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+            className="input w-36! sm:w-44! py-1.5! pl-8!" />
         </div>
-      </div>
-
-      {/* Table */}
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[600px]">
-          <thead>
-            <tr className="border-b border-line text-muted">
-              <th className="text-left px-4 py-3">Date</th>
-              <th className="text-left px-4 py-3">Category</th>
-              <th className="text-left px-4 py-3">Description</th>
-              <th className="text-right px-4 py-3">Amount</th>
-              <th className="px-4 py-3"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {tableEntries.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-subtle">
-                  {q || filterCategory !== "All"
-                    ? "No entries match your filters."
-                    : `No expenses for ${filterYear}.`}
-                </td>
-              </tr>
-            ) : (
-              pageEntries.map((e) => (
-                <tr key={e.id} className="border-b border-line hover:bg-surface-2">
-                  <td className="px-4 py-3 text-muted whitespace-nowrap">{MONTHS[e.month - 1]} {e.year}</td>
-                  <td className="px-4 py-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-medium text-white"
-                      style={{ backgroundColor: CATEGORY_COLORS[e.category] }}>
-                      {e.category}
-                    </span>
-                    {e.subCategory && (
-                      <p className="text-xs text-subtle mt-0.5">{e.subCategory}</p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-muted">{e.description}</td>
-                  <td className="px-4 py-3 text-right font-mono text-neg">{fmt(e.amountUSD)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => startEdit(e)}
-                        className="text-subtle hover:text-accent text-xs">✎</button>
-                      <button onClick={() => remove(e.id)}
-                        className="text-subtle hover:text-neg text-xs">✕</button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-line">
-            <span className="text-xs text-subtle">
-              {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, tableEntries.length)} of {tableEntries.length}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={safePage === 1}
-                className="px-2 py-1 text-xs rounded-md text-muted hover:text-fg hover:bg-surface-2 disabled:opacity-30 disabled:cursor-default transition-colors"
-              >‹ Prev</button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1)
-                .reduce<(number | "…")[]>((acc, p, i, arr) => {
-                  if (i > 0 && p - (arr[i - 1] as number) > 1) acc.push("…");
-                  acc.push(p);
-                  return acc;
-                }, [])
-                .map((p, i) =>
-                  p === "…" ? (
-                    <span key={`e${i}`} className="px-1 text-xs text-subtle">…</span>
-                  ) : (
-                    <button key={p} onClick={() => setPage(p as number)}
-                      className={`w-7 h-7 text-xs rounded-md transition-colors ${
-                        safePage === p
-                          ? "bg-accent text-accent-fg"
-                          : "text-muted hover:text-fg hover:bg-surface-2"
-                      }`}>
-                      {p}
-                    </button>
-                  )
-                )}
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage === totalPages}
-                className="px-2 py-1 text-xs rounded-md text-muted hover:text-fg hover:bg-surface-2 disabled:opacity-30 disabled:cursor-default transition-colors"
-              >Next ›</button>
-            </div>
-          </div>
+        {!filtering && !filterMonth && byMonth.length > 1 && (
+          <button className="text-xs text-muted hover:text-fg"
+            onClick={() => setExpanded(allOpen ? new Set() : new Set(byMonth.map((g) => g.month)))}>
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
         )}
       </div>
+      {filtering && (
+        <p className="mb-3 text-xs text-subtle">
+          {listEntries.length} match{listEntries.length === 1 ? "" : "es"} · {m(fmt(sum(listEntries)))}
+          <button onClick={() => { setFilterCategory("All"); setSearchQuery(""); }} className="ml-2 text-accent hover:underline">Clear filters</button>
+        </p>
+      )}
+
+      {byMonth.length === 0 ? (
+        <div className="card px-4 py-10 text-center text-sm text-subtle">
+          {!loaded ? "Loading…" : filtering ? "No entries match your filters." : `No expenses for ${periodLabel}.`}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {byMonth.map((g) => {
+            const open = openMonths.has(g.month);
+            return (
+              <section key={g.month} className="card overflow-hidden">
+                <button onClick={() => toggleMonth(g.month, openMonths)}
+                  className="w-full flex items-center gap-3 px-4 sm:px-5 py-3 hover:bg-surface-2 transition-colors">
+                  <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
+                  <span className="font-medium text-sm">{MONTHS_LONG[g.month - 1]}</span>
+                  <span className="text-xs text-subtle">{g.items.length} entr{g.items.length === 1 ? "y" : "ies"}</span>
+                  <span className="ml-auto text-sm font-semibold tabular-nums">{m(fmt(g.total))}</span>
+                </button>
+                {open && (
+                  <ul className="border-t border-line divide-y divide-line">
+                    {g.items.map((e) => (
+                      <li key={e.id} className={`group flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-surface-2/60 ${editingId === e.id ? "bg-accent-soft" : ""}`}>
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-sm" aria-hidden>
+                          {CATEGORY_GLYPH[e.category]}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm truncate">{e.description || e.subCategory || e.category}</p>
+                          <p className="text-xs text-subtle truncate">{e.category}{e.subCategory ? ` · ${e.subCategory}` : ""}</p>
+                        </div>
+                        <span className="text-sm tabular-nums font-mono">{m(fmt(e.amountUSD))}</span>
+                        <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          <button onClick={() => startEdit(e)} aria-label="Edit entry" className="icon-btn h-8 w-8 hover:text-accent">
+                            <PencilIcon className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => remove(e.id)} aria-label="Delete entry" className="icon-btn h-8 w-8 hover:text-neg">
+                            <Icon name="x" className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -143,7 +143,7 @@ export default function CryptoPage() {
         .then((r) => r.json())
         .then((data: OkxBalances) => {
           setOkxBalances(data);
-          setLastSynced(new Date().toLocaleTimeString());
+          setLastSynced(new Date().toLocaleTimeString("en-US"));
           const syms = Object.keys(data);
           if (syms.length) fetchOkxPrices(syms);
         })
@@ -296,7 +296,7 @@ export default function CryptoPage() {
       const data = await res.json();
       if (!res.ok) { addToast(`Sync failed: ${data.error}`); return; }
       setOkxBalances(data);
-      setLastSynced(new Date().toLocaleTimeString());
+      setLastSynced(new Date().toLocaleTimeString("en-US"));
       const syms = Object.keys(data);
       if (syms.length) fetchOkxPrices(syms);
     } catch (err) {
