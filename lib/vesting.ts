@@ -1,24 +1,28 @@
 import { Company, Grant, VestingEvent } from "@/types";
 
-function addMonths(date: Date, months: number): Date {
-  const result = new Date(date);
-  result.setMonth(result.getMonth() + months);
-  return result;
+// Grant dates are calendar dates ("YYYY-MM-DD"). Do the month arithmetic in UTC so the day
+// never shifts with the viewer's timezone or daylight saving.
+function addMonthsISO(isoDate: string, months: number): string {
+  const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Today's calendar date in the viewer's timezone. */
+function localTodayISO(): string {
+  const t = new Date();
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
 }
 
 export function getVestingEvents(grant: Grant, company: Company): VestingEvent[] {
-  const grantDate = new Date(grant.grantDate);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
+  const today = localTodayISO();
   return company.tranches.map((tranche) => {
-    const vestDate = addMonths(grantDate, tranche.monthsFromGrant);
-    const shares = Math.round((tranche.percentage / 100) * grant.totalShares);
+    const vestDate = addMonthsISO(grant.grantDate, tranche.monthsFromGrant);
     return {
-      vestDate: vestDate.toISOString().split("T")[0],
-      shares,
+      vestDate,
+      shares: Math.round((tranche.percentage / 100) * grant.totalShares),
       percentage: tranche.percentage,
-      vested: vestDate <= today,
+      vested: vestDate <= today, // vested on the vest day itself
     };
   });
 }

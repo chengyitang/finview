@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm run dev      # start dev server at localhost:3000
 npm run build    # production build
-npm run lint     # ESLint (no test suite)
+npm run lint     # ESLint
+npm test         # Vitest unit tests (lib/**/*.test.ts)
 ```
 
-No test framework is configured.
+Unit tests cover the pure calculation modules in `lib/` (performance/XIRR/TWR, portfolio cost basis, vesting, net worth, formatting, expense export). They run in `America/Los_Angeles` by default to catch timezone bugs; override with `TZ=… npm test`. Add a test when changing any calculation in `lib/`.
 
 ## Stack
 
