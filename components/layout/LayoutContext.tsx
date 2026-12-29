@@ -15,10 +15,10 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [hideValues, setHideValues] = useState(false);
 
-  useEffect(() => {
+  useEffect(() => queueMicrotask(() => {
     setSidebarOpen(localStorage.getItem("fv_sidebar") !== "closed");
     setHideValues(localStorage.getItem("fv_hide_values") === "1");
-  }, []);
+  }), []);
 
   function toggleSidebar() {
     setSidebarOpen((prev) => {

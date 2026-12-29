@@ -46,7 +46,6 @@ export function aggregatePortfolio(
     const stockName = txs[txs.length - 1].stockName || symbol;
 
     let totalBuyShares = 0;
-    let totalSellShares = 0;
     let totalBuyCostNative = 0;
     let totalSellProceedsNative = 0;
     let dividendsNative = 0;
@@ -68,7 +67,6 @@ export function aggregatePortfolio(
         runningShares += tx.shares;
         runningCostNative += Math.abs(cf);
       } else if (tx.type === "Sell") {
-        totalSellShares += tx.shares;
         totalSellProceedsNative += cf;
         if (runningShares > 0) {
           const runningAvg = runningCostNative / runningShares;
@@ -134,63 +132,4 @@ export function aggregatePortfolio(
   }
 
   return { active, closed };
-}
-
-export function calcRealizedTrend(
-  transactions: Transaction[],
-  fxRate: number,
-  displayCurrency: "USD" | "TWD"
-): Record<string, number> {
-  const grouped: Record<string, Transaction[]> = {};
-  for (const tx of transactions) {
-    const sym = normalizeTicker(tx.ticker);
-    if (!grouped[sym]) grouped[sym] = [];
-    grouped[sym].push({ ...tx, ticker: sym });
-  }
-
-  // Find closed symbols
-  const closedSymbols = new Set<string>();
-  for (const [sym, txs] of Object.entries(grouped)) {
-    const buys = txs.filter((t) => t.type === "Buy" || t.type === "Split").reduce((s, t) => s + t.shares, 0);
-    const sells = txs.filter((t) => t.type === "Sell").reduce((s, t) => s + t.shares, 0);
-    if (Math.abs(buys - sells) < 1e-6 && buys > 0) closedSymbols.add(sym);
-  }
-
-  const yearlyGains: Record<string, number> = {};
-
-  for (const sym of closedSymbols) {
-    const txs = grouped[sym].sort((a, b) => a.date.localeCompare(b.date));
-    const nativeCurrency = detectCurrency(sym);
-    const convRate =
-      nativeCurrency === "USD" && displayCurrency === "TWD"
-        ? fxRate
-        : nativeCurrency === "TWD" && displayCurrency === "USD"
-        ? 1 / fxRate
-        : 1;
-
-    let shares = 0;
-    let totalCost = 0;
-
-    for (const tx of txs) {
-      const year = tx.date.slice(0, 4);
-      if (tx.type === "Buy") {
-        shares += tx.shares;
-        totalCost += Math.abs(computeCashFlow(tx));
-      } else if (tx.type === "Split") {
-        shares += tx.shares;
-      } else if (tx.type === "Sell") {
-        const avgCost = shares > 0 ? totalCost / shares : 0;
-        const proceeds = tx.shares * tx.price - tx.fee;
-        const gain = (proceeds - tx.shares * avgCost) * convRate;
-        shares -= tx.shares;
-        totalCost -= tx.shares * avgCost;
-        yearlyGains[year] = (yearlyGains[year] ?? 0) + gain;
-      } else if (tx.type === "Dividend") {
-        const gain = computeCashFlow(tx) * convRate;
-        yearlyGains[year] = (yearlyGains[year] ?? 0) + gain;
-      }
-    }
-  }
-
-  return yearlyGains;
 }

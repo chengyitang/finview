@@ -14,6 +14,7 @@ import {
   ComposedChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ReferenceLine, ResponsiveContainer, Legend,
 } from "recharts";
+import { usd, num2, axisMoney, shortDate } from "@/lib/format";
 
 const VESTING_PRESETS: Record<string, { label: string; tranches: Company["tranches"] }> = {
   annual4: {
@@ -34,12 +35,6 @@ const VESTING_PRESETS: Record<string, { label: string; tranches: Company["tranch
   },
 };
 
-const fmt2 = (n: number) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmt0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`);
-const dateLabel = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const daysUntil = (iso: string) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -88,9 +83,9 @@ function PriceHistoryChart({
             <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24}
               tickFormatter={(d: string) => d.slice(0, 4)} interval={11} />
             <YAxis tickLine={false} axisLine={false} width={44}
-              tickFormatter={(v: number) => (hideValues ? "" : `$${compact(v)}`)} />
+              tickFormatter={(v: number) => (hideValues ? "" : `$${axisMoney(v)}`)} />
             <Tooltip
-              formatter={(v) => [hideValues ? "••••" : `$${fmt2(Number(v))}`, "Close"]}
+              formatter={(v) => [hideValues ? "••••" : `$${num2(Number(v))}`, "Close"]}
               labelFormatter={(l) => String(l).slice(0, 7)}
             />
             {grantMonths.filter(inRange).map((ym) => (
@@ -161,14 +156,6 @@ export default function RSUPage() {
     });
   }, []);
 
-  useEffect(() => {
-    fetchPricesForVisible(grants, allCompanies);
-    allCompanies
-      .filter((c) => !c.private && grants.some((g) => g.companyId === c.id))
-      .forEach((c) => fetchHistory(c.ticker));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grants]);
-
   async function fetchPrice(ticker: string, force = false) {
     if (prices[ticker] && !force) return prices[ticker];
     setLoading((l) => ({ ...l, [ticker]: true }));
@@ -228,6 +215,16 @@ export default function RSUPage() {
     )];
     await Promise.allSettled(tickers.map((t) => fetchPrice(t)));
   }
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      fetchPricesForVisible(grants, allCompanies);
+      allCompanies
+        .filter((c) => !c.private && grants.some((g) => g.companyId === c.id))
+        .forEach((c) => fetchHistory(c.ticker));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grants]);
 
   async function addGrant() {
     const company = allCompanies.find((c) => c.id === selectedCompanyId);
@@ -522,14 +519,14 @@ export default function RSUPage() {
             <div className="relative grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-center">
               <div>
                 <p className="kicker">Total RSU value</p>
-                <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{m(`$${fmt2(totalValue)}`)}</p>
+                <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{m(`$${num2(totalValue)}`)}</p>
                 {totalGrantValue > 0 && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className={grantPL >= 0 ? "chip-pos" : "chip-neg"}>
                       <Icon name={grantPL >= 0 ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" />
-                      {m(`${grantPL >= 0 ? "+" : "−"}${fmt0(Math.abs(grantPL))}`)} · {grantPLPct >= 0 ? "+" : "−"}{Math.abs(grantPLPct).toFixed(1)}%
+                      {m(`${grantPL >= 0 ? "+" : "−"}${usd(Math.abs(grantPL))}`)} · {grantPLPct >= 0 ? "+" : "−"}{Math.abs(grantPLPct).toFixed(1)}%
                     </span>
-                    <span className="text-xs text-subtle">vs {m(fmt0(totalGrantValue))} granted</span>
+                    <span className="text-xs text-subtle">vs {m(usd(totalGrantValue))} granted</span>
                   </div>
                 )}
                 <div className="mt-6">
@@ -546,13 +543,13 @@ export default function RSUPage() {
                       <dt className="flex items-center gap-1.5 text-xs text-subtle">
                         <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />Vested
                       </dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt0(totalVested))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(totalVested))}</dd>
                     </div>
                     <div>
                       <dt className="flex items-center gap-1.5 text-xs text-subtle">
                         <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />Still to vest
                       </dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt0(totalUnvested))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(totalUnvested))}</dd>
                     </div>
                   </dl>
                 </div>
@@ -565,9 +562,9 @@ export default function RSUPage() {
                       <CartesianGrid vertical={false} strokeDasharray="3 3" />
                       <XAxis dataKey="period" tickLine={false} axisLine={false} minTickGap={16}
                         tickFormatter={(p: string) => (byQuarter ? p.replace(/^20(\d\d) /, "’$1 ") : p)} />
-                      <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : `$${compact(v)}`)} />
+                      <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : `$${axisMoney(v)}`)} />
                       <Tooltip cursor={{ fill: "var(--surface-2)" }}
-                        formatter={(v, name) => (Number(v) ? [m(fmt0(Number(v))), name === "Upcoming" ? "Still to vest" : name] : [null, null])} />
+                        formatter={(v, name) => (Number(v) ? [m(usd(Number(v))), name === "Upcoming" ? "Still to vest" : name] : [null, null])} />
                       <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v) => (v === "Upcoming" ? "Still to vest" : v)} />
                       {schedule.some((r) => r.period === nowPeriod) && (
                         <ReferenceLine x={nowPeriod} stroke="var(--line-strong)" strokeDasharray="3 3" />
@@ -583,11 +580,11 @@ export default function RSUPage() {
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
             <KPICard label="Next vest" icon="gift"
-              value={nextVest ? fmt0(nextValue) : "—"}
-              sub={nextVest ? `${nextShares.toLocaleString()} shares · ${dateLabel(nextVest.vestDate)} (${inDays(daysUntil(nextVest.vestDate))})` : "Everything has vested"} />
-            <KPICard label="Next 12 months" value={fmt0(next12Value)}
+              value={nextVest ? usd(nextValue) : "—"}
+              sub={nextVest ? `${nextShares.toLocaleString()} shares · ${shortDate(nextVest.vestDate)} (${inDays(daysUntil(nextVest.vestDate))})` : "Everything has vested"} />
+            <KPICard label="Next 12 months" value={usd(next12Value)}
               sub={`${upcoming.filter((u) => u.vestDate <= formatDateISO(in12)).length} vest events`} />
-            <KPICard label="Vested so far" value={fmt0(totalVested)} sub={`${vestedShares.toLocaleString()} shares`} />
+            <KPICard label="Vested so far" value={usd(totalVested)} sub={`${vestedShares.toLocaleString()} shares`} />
             <KPICard label="Grants" value={String(grants.length)}
               sub={`${groups.length} compan${groups.length === 1 ? "y" : "ies"}`} />
           </div>
@@ -608,13 +605,13 @@ export default function RSUPage() {
                           <span className="absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-surface"
                             style={{ background: i === 0 ? "var(--accent)" : "var(--line-strong)" }} />
                           <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium">{dateLabel(u.vestDate)}</p>
+                            <p className="text-sm font-medium">{shortDate(u.vestDate)}</p>
                             <p className="text-xs text-subtle truncate">
                               {u.company.ticker} · {u.grant.label || `Grant ${u.grant.grantDate}`} · {u.percentage}%
                             </p>
                           </div>
                           <div className="text-right">
-                            <p className="text-sm font-semibold tabular-nums">{m(fmt0(u.value))}</p>
+                            <p className="text-sm font-semibold tabular-nums">{m(usd(u.value))}</p>
                             <p className="text-xs text-subtle tabular-nums">{u.shares.toLocaleString()} sh · {inDays(d)}</p>
                           </div>
                         </li>
@@ -641,7 +638,7 @@ export default function RSUPage() {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{company.name}</p>
                       <p className="text-xs text-subtle">
-                        {company.ticker} · {price > 0 ? `$${fmt2(price)}` : loading[company.ticker] ? "Loading price…" : "No price"}
+                        {company.ticker} · {price > 0 ? `$${num2(price)}` : loading[company.ticker] ? "Loading price…" : "No price"}
                       </p>
                     </div>
                     <button onClick={() => fetchPrice(company.ticker, true)} className="icon-btn h-9 w-9" aria-label="Refresh price" title="Refresh price">
@@ -653,15 +650,15 @@ export default function RSUPage() {
                   <dl className="grid grid-cols-3 gap-4 px-5 sm:px-6 pt-4 text-sm">
                     <div>
                       <dt className="text-xs text-subtle">Value</dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt0(summary.totalValue))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(summary.totalValue))}</dd>
                     </div>
                     <div>
                       <dt className="text-xs text-subtle">Vested</dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt0(summary.vestedValue))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(summary.vestedValue))}</dd>
                     </div>
                     <div>
                       <dt className="text-xs text-subtle">Still to vest</dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt0(summary.unvestedValue))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usd(summary.unvestedValue))}</dd>
                     </div>
                   </dl>
                   <div className="px-5 sm:px-6 pt-4 pb-5">
@@ -688,15 +685,15 @@ export default function RSUPage() {
                             <Icon name="chevronDown" className={`w-4 h-4 text-subtle shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-baseline justify-between gap-3">
-                                <p className="text-sm font-medium truncate">{grant.label || `Grant · ${dateLabel(grant.grantDate)}`}</p>
-                                <p className="text-sm font-semibold tabular-nums">{m(fmt0(gs.totalValue))}</p>
+                                <p className="text-sm font-medium truncate">{grant.label || `Grant · ${shortDate(grant.grantDate)}`}</p>
+                                <p className="text-sm font-semibold tabular-nums">{m(usd(gs.totalValue))}</p>
                               </div>
                               <div className="mt-1.5 h-1.5 rounded-full bg-surface-3 overflow-hidden">
                                 <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "var(--series-1)" }} />
                               </div>
                               <p className="mt-1.5 text-xs text-subtle">
                                 {gs.vestedShares.toLocaleString()} / {total.toLocaleString()} shares vested
-                                {nextEv ? ` · next ${dateLabel(nextEv.vestDate)}` : " · fully vested"}
+                                {nextEv ? ` · next ${shortDate(nextEv.vestDate)}` : " · fully vested"}
                               </p>
                             </div>
                             <button onClick={(e) => { e.stopPropagation(); removeGrant(grant.id); }} aria-label="Delete grant"
@@ -707,8 +704,8 @@ export default function RSUPage() {
                           {open && (
                             <div className="px-5 sm:px-6 pb-4 overflow-x-auto">
                               <p className="text-xs text-subtle mb-2">
-                                Granted {dateLabel(grant.grantDate)} · {grant.totalShares.toLocaleString()} shares
-                                {grant.originalValueUSD ? ` · ${m(fmt0(grant.originalValueUSD))} at grant` : ""}
+                                Granted {shortDate(grant.grantDate)} · {grant.totalShares.toLocaleString()} shares
+                                {grant.originalValueUSD ? ` · ${m(usd(grant.originalValueUSD))} at grant` : ""}
                               </p>
                               <table className="w-full text-xs min-w-[360px]">
                                 <thead>
@@ -723,10 +720,10 @@ export default function RSUPage() {
                                 <tbody>
                                   {events.map((ev, i) => (
                                     <tr key={i}>
-                                      <td className="py-1.5">{dateLabel(ev.vestDate)}</td>
+                                      <td className="py-1.5">{shortDate(ev.vestDate)}</td>
                                       <td className="text-right py-1.5 tabular-nums">{ev.percentage}%</td>
                                       <td className="text-right py-1.5 tabular-nums">{ev.shares.toLocaleString()}</td>
-                                      <td className="text-right py-1.5 tabular-nums">{m(`$${fmt2(ev.shares * price)}`)}</td>
+                                      <td className="text-right py-1.5 tabular-nums">{m(`$${num2(ev.shares * price)}`)}</td>
                                       <td className="text-right py-1.5">
                                         {ev.vested ? <span className="chip-pos">Vested</span> : <span className="chip">{inDays(daysUntil(ev.vestDate))}</span>}
                                       </td>

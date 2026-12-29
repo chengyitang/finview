@@ -1,4 +1,5 @@
 import { ExpenseEntry, ExpenseCategory, IncomeEntry } from "@/types";
+import { MONTHS } from "@/lib/format";
 
 export interface YearMonth {
   year: number;
@@ -12,7 +13,6 @@ export interface ExpenseReportInput {
   to: YearMonth;
 }
 
-const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 const ymKey = (ym: YearMonth) => ym.year * 12 + (ym.month - 1);
 export const ymLabel = (ym: YearMonth) => `${MONTHS[ym.month - 1]} ${ym.year}`;

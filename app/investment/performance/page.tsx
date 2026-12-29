@@ -12,7 +12,7 @@ import {
   loadTransactions, loadRetirement, loadCryptoTransactions, loadGrants, loadCustomCompanies,
   loadCryptoSnapshot, loadOkxBills,
 } from "@/lib/storage";
-import { CryptoSnapshot, OkxBill, STABLE_CCYS, externalBills } from "@/lib/okxBills";
+import { CryptoSnapshot, OkxBill, STABLECOINS, externalBills } from "@/lib/okxBills";
 import { BUILTIN_COMPANIES } from "@/lib/companies";
 import { normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
@@ -23,13 +23,13 @@ import {
   okxAccountSleeve, retirementSleeve, rsuSleeve, todayISO,
 } from "@/lib/performance";
 import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } from "@/types";
+import { usd, axisMoney, shortDate, monthTick } from "@/lib/format";
 
 const ALL_SLEEVES: SleeveKey[] = ["brokerage", "401k", "hsa", "ira", "crypto", "rsu"];
 const SETTINGS_KEY = "fv_perf_sleeves"; // UI preference only — not synced
 const BENCH_KEY = "fv_perf_bench"; // UI preference only — not synced
 const PERIODS = ["All", "YTD", "1Y", "3Y", "5Y"] as const;
 type Period = (typeof PERIODS)[number];
-const STABLE = new Set(["USDT", "USDC", "DAI", "USDG", "FDUSD", "PYUSD", "TUSD", "BUSD", "USD"]);
 
 interface Data {
   txs: Transaction[];
@@ -43,14 +43,7 @@ interface Data {
 }
 
 const pct = (r: number | null, digits = 1) => (r == null ? "—" : `${r >= 0 ? "+" : ""}${(r * 100).toFixed(digits)}%`);
-const usd = (n: number) =>
-  `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-const kFmt = (v: number) =>
-  Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1_000).toFixed(0)}k`;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const shortDate = (d: string) => `${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}, ${d.slice(0, 4)}`;
-const monthTick = (d: string) => `${MONTHS[+d.slice(5, 7) - 1]} '${d.slice(2, 4)}`;
 
 function retirementKey(t: RetirementAccount["type"]): "401k" | "hsa" | "ira" {
   return t === "401k" ? "401k" : t === "HSA" ? "hsa" : "ira";
@@ -82,9 +75,9 @@ function loadData(): Data {
 function tickersFor(d: Data): string[] {
   const set = new Set<string>([...Object.values(BENCHMARKS).map((b) => b.ticker), FX_TICKER]);
   for (const t of d.txs) set.add(normalizeTicker(t.ticker));
-  for (const t of d.crypto) if (!STABLE.has(t.symbol.toUpperCase())) set.add(cryptoTicker(t.symbol));
+  for (const t of d.crypto) if (!STABLECOINS.has(t.symbol.toUpperCase())) set.add(cryptoTicker(t.symbol));
   for (const c of [...Object.keys(d.snap?.holdings ?? {}), ...externalBills(d.bills).map((b) => b.ccy)]) {
-    if (!STABLE_CCYS.has(c)) set.add(cryptoTicker(c));
+    if (!STABLECOINS.has(c)) set.add(cryptoTicker(c));
   }
   for (const g of d.grants) {
     const c = d.companies.find((x) => x.id === g.companyId);
@@ -363,7 +356,7 @@ export default function PerformancePage() {
                           <CartesianGrid vertical={false} strokeDasharray="3 3" />
                           <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={28} tickFormatter={monthTick} />
                           <YAxis tickLine={false} axisLine={false} width={44}
-                            tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+                            tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
                           <Tooltip labelFormatter={(l) => shortDate(String(l))}
                             formatter={(v, name) => [m(usd(Number(v))), name]} />
                           <Line type="stepAfter" dataKey="invested" name="Put in" stroke="var(--subtle)"

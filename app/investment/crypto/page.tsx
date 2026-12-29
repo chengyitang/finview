@@ -3,20 +3,18 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { CryptoTransaction, CryptoTxType } from "@/types";
 import { loadCryptoTransactions, saveCryptoTransactions, saveCryptoSnapshot, loadCryptoSnapshot, loadOkxBills, saveOkxBills } from "@/lib/storage";
-import { OkxBill, billLabel, externalBills, STABLE_CCYS } from "@/lib/okxBills";
+import { OkxBill, billLabel, externalBills, STABLECOINS } from "@/lib/okxBills";
 import { priceAt, cryptoTicker } from "@/lib/performance";
 import type { PriceSeries } from "@/lib/yahooFinance";
 import Icon from "@/components/ui/Icon";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
+import { usdAbsCents } from "@/lib/format";
 
 
-const fmt = (n: number) =>
-  `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtAmt = (n: number) =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
-const fmtSigned = (n: number) => `${n >= 0 ? "+" : "−"}${fmt(n)}`;
-const STABLECOINS = new Set(["USDT", "USDC", "USDG", "DAI", "FDUSD", "PYUSD", "TUSD", "BUSD", "USD"]);
+const fmtSigned = (n: number) => `${n >= 0 ? "+" : "−"}${usdAbsCents(n)}`;
 
 interface OkxTickerData {
   price: number;
@@ -124,10 +122,9 @@ export default function CryptoPage() {
   }, []);
 
   // Load data + auto-sync OKX on mount
-  useEffect(() => {
+  useEffect(() => queueMicrotask(() => {
     setTransactions(loadCryptoTransactions());
     setBills(loadOkxBills());
-    if (typeof window === "undefined") return;
     const key = localStorage.getItem("fv_okx_key") ?? "";
     const secret = localStorage.getItem("fv_okx_secret") ?? "";
     const pass = localStorage.getItem("fv_okx_passphrase") ?? "";
@@ -150,7 +147,7 @@ export default function CryptoPage() {
         .catch(() => {})
         .finally(() => setSyncing(false));
     }
-  }, [fetchOkxPrices]);
+  }), [fetchOkxPrices]);
 
   // Fetch CoinGecko prices for transaction symbols not covered by OKX prices
   useEffect(() => {
@@ -159,20 +156,20 @@ export default function CryptoPage() {
     const missing = syms.filter((s) => !prices[s]);
     if (missing.length === 0) return;
     // Try OKX first, then CoinGecko fallback
-    fetchOkxPrices(missing).then(() => {
+    queueMicrotask(() => fetchOkxPrices(missing).then(() => {
       const stillMissing = missing.filter((s) => !prices[s]);
       if (stillMissing.length === 0) return;
       fetch(`/api/crypto?symbols=${stillMissing.join(",")}`)
         .then((r) => r.json())
         .then((data) => { if (data) setPrices((p) => ({ ...p, ...data })); })
         .catch(() => {});
-    });
+    }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions]);
 
   // Historical prices for crypto deposits/withdrawals, so they can be valued on the day they moved.
   useEffect(() => {
-    const ext = externalBills(bills).filter((b) => !STABLE_CCYS.has(b.ccy));
+    const ext = externalBills(bills).filter((b) => !STABLECOINS.has(b.ccy));
     if (ext.length === 0) return;
     const from = new Date(Math.min(...ext.map((b) => b.ts)) - 7 * 86_400_000).toISOString().slice(0, 10);
     Promise.all(
@@ -237,7 +234,7 @@ export default function CryptoPage() {
   let depositsPriced = ext.length > 0;
   for (const b of ext) {
     const d = new Date(b.ts).toISOString().slice(0, 10);
-    const p = STABLE_CCYS.has(b.ccy) ? 1 : priceAt(depositPx[b.ccy], d, "close");
+    const p = STABLECOINS.has(b.ccy) ? 1 : priceAt(depositPx[b.ccy], d, "close");
     if (p == null) { depositsPriced = false; break; }
     netDeposited += b.balChg * p;
   }
@@ -393,7 +390,7 @@ export default function CryptoPage() {
   const flows = ext
     .map((b) => {
       const d = new Date(b.ts).toISOString().slice(0, 10);
-      const px = STABLE_CCYS.has(b.ccy) ? 1 : priceAt(depositPx[b.ccy], d, "close");
+      const px = STABLECOINS.has(b.ccy) ? 1 : priceAt(depositPx[b.ccy], d, "close");
       return { id: `${b.ts}-${b.ccy}-${b.balChg}`, date: d, ccy: b.ccy, amount: b.balChg, usd: px != null ? b.balChg * px : null, label: billLabel(b.type) };
     })
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -457,7 +454,7 @@ export default function CryptoPage() {
             <div className="relative grid gap-8 lg:grid-cols-2 lg:items-center">
               <div>
                 <p className="kicker">Total value</p>
-                <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{fmt(liveValue)}</p>
+                <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{usdAbsCents(liveValue)}</p>
                 {okxValued && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className={dayGain > 0 ? "chip-pos" : dayGain < 0 ? "chip-neg" : "chip"}>
@@ -481,7 +478,7 @@ export default function CryptoPage() {
                 </dl>
                 {!accountLevel && untrackedValue > 0.5 && (
                   <p className="mt-3 text-xs text-subtle">
-                    Excludes {fmt(untrackedValue)} with no trade history.{" "}
+                    Excludes {usdAbsCents(untrackedValue)} with no trade history.{" "}
                     {okxConnected && <button onClick={loadAccountHistory} disabled={loadingBills} className="text-accent hover:underline">{loadingBills ? "Loading history…" : "Load account history"}</button>}
                   </p>
                 )}
@@ -492,13 +489,13 @@ export default function CryptoPage() {
                   <p className="card-title mb-4">Money in vs. value now</p>
                   <div className="space-y-4">
                     {[
-                      { label: "Net deposited", value: netDeposited, color: "var(--subtle)", sub: withdrawalsUSD > 0 ? `${fmt(depositsUSD)} in · ${fmt(withdrawalsUSD)} out` : `${flows.length} deposit${flows.length === 1 ? "" : "s"}` },
+                      { label: "Net deposited", value: netDeposited, color: "var(--subtle)", sub: withdrawalsUSD > 0 ? `${usdAbsCents(depositsUSD)} in · ${usdAbsCents(withdrawalsUSD)} out` : `${flows.length} deposit${flows.length === 1 ? "" : "s"}` },
                       { label: "Value now", value: liveValue, color: allTimeGain >= 0 ? "var(--pos)" : "var(--neg)", sub: `${fmtSigned(allTimeGain)} vs. deposited` },
                     ].map((b) => (
                       <div key={b.label}>
                         <div className="flex items-baseline justify-between text-sm">
                           <span className="text-muted">{b.label}</span>
-                          <span className="font-semibold tabular-nums">{fmt(b.value)}</span>
+                          <span className="font-semibold tabular-nums">{usdAbsCents(b.value)}</span>
                         </div>
                         <div className="mt-1.5 h-3 rounded-full bg-surface-3 overflow-hidden">
                           <div className="h-full rounded-full" style={{ width: `${(b.value / barMax) * 100}%`, background: b.color }} />
@@ -555,7 +552,7 @@ export default function CryptoPage() {
                       <p className="text-xs text-subtle tabular-nums truncate">{fmtAmt(r.amount)} {r.ccy}</p>
                     </div>
                     <div className="hidden sm:block text-right">
-                      <p className="text-sm tabular-nums">{px ? fmt(px) : "—"}</p>
+                      <p className="text-sm tabular-nums">{px ? usdAbsCents(px) : "—"}</p>
                       {tk && !STABLECOINS.has(r.ccy) ? <p className={`text-xs tabular-nums ${tone(tk.change24h)}`}>{fmtPct(tk.change24h)} 24h</p> : <p className="text-xs text-subtle">{STABLECOINS.has(r.ccy) ? "Stablecoin" : ""}</p>}
                     </div>
                     <div className="hidden sm:flex items-center gap-2">
@@ -565,7 +562,7 @@ export default function CryptoPage() {
                       <span className="w-12 text-right text-xs tabular-nums text-muted">{w.toFixed(1)}%</span>
                     </div>
                     <div className="text-right">
-                      <p className="font-semibold tabular-nums">{fmt(r.value)}</p>
+                      <p className="font-semibold tabular-nums">{usdAbsCents(r.value)}</p>
                       <p className="sm:hidden text-xs tabular-nums text-subtle">
                         {tk && !STABLECOINS.has(r.ccy) ? <span className={tone(tk.change24h)}>{fmtPct(tk.change24h)}</span> : null}
                         {tk && !STABLECOINS.has(r.ccy) ? " · " : ""}{w.toFixed(0)}%
@@ -597,7 +594,7 @@ export default function CryptoPage() {
                   </div>
                   <div className="text-right">
                     <p className={`text-sm font-medium tabular-nums ${tone(f.amount)}`}>{f.amount >= 0 ? "+" : "−"}{fmtAmt(Math.abs(f.amount))} {f.ccy}</p>
-                    {f.usd != null && !STABLE_CCYS.has(f.ccy) && <p className="text-xs text-subtle tabular-nums">{fmt(f.usd)}</p>}
+                    {f.usd != null && !STABLECOINS.has(f.ccy) && <p className="text-xs text-subtle tabular-nums">{usdAbsCents(f.usd)}</p>}
                   </div>
                 </li>
               ))}
@@ -667,7 +664,7 @@ export default function CryptoPage() {
                           <td className="px-3 py-2 font-medium">{ccy}</td>
                           <td className="px-3 py-2 text-right font-mono text-xs text-muted">{bal.trading > 0 ? fmtAmt(bal.trading) : "—"}</td>
                           <td className="px-3 py-2 text-right font-mono text-xs text-muted">{bal.funding > 0 ? fmtAmt(bal.funding) : "—"}</td>
-                          <td className="px-3 py-2 text-right font-mono">{bal.valueUSD > 0 ? fmt(bal.valueUSD) : "—"}</td>
+                          <td className="px-3 py-2 text-right font-mono">{bal.valueUSD > 0 ? usdAbsCents(bal.valueUSD) : "—"}</td>
                         </tr>
                       ))}
                     </tbody>

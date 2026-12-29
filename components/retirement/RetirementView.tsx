@@ -10,6 +10,7 @@ import { contributionLimit, HsaCoverage } from "@/lib/retirementLimits";
 import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon, { IconName } from "@/components/ui/Icon";
+import { MONTHS, usd, axisMoney } from "@/lib/format";
 
 export type AccountKey = "401k" | "hsa" | "ira";
 export type Tab = "all" | AccountKey;
@@ -20,7 +21,6 @@ const ACCOUNTS: Record<AccountKey, { label: string; type: RetirementAccount["typ
   ira: { label: "IRA / Roth IRA", type: "IRA", icon: "shield", color: "var(--series-2)" },
 };
 const KEYS = Object.keys(ACCOUNTS) as AccountKey[];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const NOW = new Date();
 const CURRENT_YEAR = NOW.getFullYear();
 const CURRENT_MONTH = NOW.getMonth() + 1;
@@ -29,8 +29,6 @@ const HSA_COVERAGE_KEY = "fv_hsa_coverage";
 const keyOf = (t: RetirementAccount["type"]): AccountKey => (t === "401k" ? "401k" : t === "HSA" ? "hsa" : "ira");
 const periodIndex = (e: { year: number; month?: number }) => e.year * 12 + ((e.month ?? 12) - 1);
 const periodLabel = (i: number) => `${MONTHS[i % 12]} ${String(Math.floor(i / 12)).slice(2)}`;
-const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-const kFmt = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`);
 
 const EMPTY_FORM = {
   year: CURRENT_YEAR, month: CURRENT_MONTH, isMonthly: true,
@@ -135,7 +133,7 @@ function GrowthChart({ series, color, id }: { series: AccountStats["series"]; co
           </defs>
           <CartesianGrid vertical={false} strokeDasharray="3 3" />
           <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
-          <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+          <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
           <Tooltip formatter={(v, name) => [hideValues ? "••••" : usd(Number(v)), name]} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           <Area type="monotone" dataKey="balance" name="Balance" stroke={color} strokeWidth={2.25} fill={`url(#grow-${id})`} />
@@ -300,7 +298,7 @@ export default function RetirementView({ initialTab }: { initialTab: Tab }) {
                   <AreaChart data={stacked} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="3 3" />
                     <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={24} />
-                    <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+                    <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
                     <Tooltip formatter={(v, name) => [m(usd(Number(v))), ACCOUNTS[name as AccountKey]?.label ?? name]} />
                     <Legend formatter={(v) => ACCOUNTS[v as AccountKey]?.label ?? v} wrapperStyle={{ fontSize: 12 }} />
                     {KEYS.map((k) => (

@@ -6,9 +6,9 @@ import { loadTax, saveTax, loadIncome } from "@/lib/storage";
 import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
+import { usd } from "@/lib/format";
 
 const CURRENT_YEAR = new Date().getFullYear();
-const fmt = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 
 const EMPTY_FORM = { year: CURRENT_YEAR, federalOwed: "", stateOwed: "", federalPaid: "", statePaid: "", notes: "" };
@@ -24,7 +24,7 @@ function OwedPaidBar({ label, owed, paid, hide }: { label: string; owed: number;
       <div className="flex items-baseline justify-between text-xs mb-1.5">
         <span className="font-medium text-muted">{label}</span>
         <span className={diff > 0 ? "text-neg" : diff < 0 ? "text-pos" : "text-subtle"}>
-          {diff === 0 ? "Even" : `${diff > 0 ? "Owe" : "Refund"} ${hide ? "••••" : fmt(Math.abs(diff))}`}
+          {diff === 0 ? "Even" : `${diff > 0 ? "Owe" : "Refund"} ${hide ? "••••" : usd(Math.abs(diff))}`}
         </span>
       </div>
       <div className="space-y-1">
@@ -32,13 +32,13 @@ function OwedPaidBar({ label, owed, paid, hide }: { label: string; owed: number;
           <div className="flex-1 h-2 rounded-full bg-surface-3 overflow-hidden">
             <div className="h-full rounded-full bg-[var(--series-2)]" style={{ width: `${(owed / max) * 100}%` }} />
           </div>
-          <span className="w-24 text-right text-xs tabular-nums text-muted">Owed {hide ? "••••" : fmt(owed)}</span>
+          <span className="w-24 text-right text-xs tabular-nums text-muted">Owed {hide ? "••••" : usd(owed)}</span>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex-1 h-2 rounded-full bg-surface-3 overflow-hidden">
             <div className="h-full rounded-full bg-[var(--series-1)]" style={{ width: `${(paid / max) * 100}%` }} />
           </div>
-          <span className="w-24 text-right text-xs tabular-nums text-muted">Paid {hide ? "••••" : fmt(paid)}</span>
+          <span className="w-24 text-right text-xs tabular-nums text-muted">Paid {hide ? "••••" : usd(paid)}</span>
         </div>
       </div>
     </div>
@@ -220,7 +220,7 @@ export default function TaxPage() {
                 <Icon name="plus" className="w-4 h-4" />Add {suggestYear}
               </button>
               {incomeByYear[suggestYear] ? (
-                <p className="mt-3 text-xs text-subtle">You logged {m(fmt(incomeByYear[suggestYear]))} of income in {suggestYear}.</p>
+                <p className="mt-3 text-xs text-subtle">You logged {m(usd(incomeByYear[suggestYear]))} of income in {suggestYear}.</p>
               ) : null}
             </div>
           </section>
@@ -230,13 +230,13 @@ export default function TaxPage() {
         <>
           {latest && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-              <KPICard label={`${latest.year} tax owed`} value={fmt(latestOwed)} icon="tax" sub="Federal + state" />
-              <KPICard label={`${latest.year} withheld`} value={fmt(latestPaid)} sub="Federal + state" />
-              <KPICard label={latestBal > 0 ? "Amount due" : "Refund"} value={fmt(Math.abs(latestBal))}
+              <KPICard label={`${latest.year} tax owed`} value={usd(latestOwed)} icon="tax" sub="Federal + state" />
+              <KPICard label={`${latest.year} withheld`} value={usd(latestPaid)} sub="Federal + state" />
+              <KPICard label={latestBal > 0 ? "Amount due" : "Refund"} value={usd(Math.abs(latestBal))}
                 positive={latestBal <= 0} negative={latestBal > 0}
                 sub={latestBal > 0 ? "Still owed for " + latest.year : "Expected back for " + latest.year} />
               <KPICard label="Effective rate" value={latestRate != null ? pct(latestRate) : "—"}
-                sub={latestRate != null ? `of ${m(fmt(latestIncome))} income logged` : "Log income for this year to see it"} />
+                sub={latestRate != null ? `of ${m(usd(latestIncome))} income logged` : "Log income for this year to see it"} />
             </div>
           )}
 
@@ -290,7 +290,7 @@ export default function TaxPage() {
                     </div>
                     <div className="text-right">
                       <span className={bal > 0 ? "chip-neg" : "chip-pos"}>
-                        {bal > 0 ? "Owe" : "Refund"} {m(fmt(Math.abs(bal)))}
+                        {bal > 0 ? "Owe" : "Refund"} {m(usd(Math.abs(bal)))}
                       </span>
                     </div>
                   </div>

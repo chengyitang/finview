@@ -50,8 +50,3 @@ export function calcTotalValue(
     totalValue: (vestedShares + unvestedShares) * currentPrice,
   };
 }
-
-export function calcGrantsSummary(grants: Grant[], company: Company, currentPrice: number) {
-  const allEvents = grants.flatMap((g) => getVestingEvents(g, company));
-  return calcTotalValue(allEvents, currentPrice);
-}

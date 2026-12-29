@@ -7,6 +7,7 @@ import { loadIncome, saveIncome } from "@/lib/storage";
 import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
+import { MONTHS, MONTHS_LONG, usd, usdCents, axisMoney } from "@/lib/format";
 
 const CATEGORIES = ["Salary", "Bonus", "Freelance", "Other"] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -20,12 +21,7 @@ const CATEGORY_COLOR: Record<Category, string> = {
 
 const NOW = new Date();
 const CURRENT_YEAR = NOW.getFullYear();
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-const fmt = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmt0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const kFmt = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`);
 const sum = (es: IncomeEntry[]) => es.reduce((s, e) => s + e.amountUSD, 0);
 
 export default function IncomePage() {
@@ -155,12 +151,12 @@ export default function IncomePage() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <KPICard label={`Total ${filterYear}`} value={fmt0(total)} icon="income"
+        <KPICard label={`Total ${filterYear}`} value={usd(total)} icon="income"
           sub={yoy != null ? `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy * 100).toFixed(1)}% vs ${filterYear - 1} (Jan–${MONTHS[lastMonth - 1]})` : undefined} />
-        <KPICard label="Salary" value={fmt0(byCat("Salary"))} sub={total ? `${((byCat("Salary") / total) * 100).toFixed(0)}% of income` : undefined} />
-        <KPICard label="Bonus" value={fmt0(byCat("Bonus"))} sub={total ? `${((byCat("Bonus") / total) * 100).toFixed(0)}% of income` : undefined} />
-        <KPICard label="Average month" value={fmt0(avgMonth)}
-          sub={otherTotal ? `incl. ${m(fmt0(otherTotal))} freelance & other` : `${monthsWithIncome} month${monthsWithIncome === 1 ? "" : "s"} with income`} />
+        <KPICard label="Salary" value={usd(byCat("Salary"))} sub={total ? `${((byCat("Salary") / total) * 100).toFixed(0)}% of income` : undefined} />
+        <KPICard label="Bonus" value={usd(byCat("Bonus"))} sub={total ? `${((byCat("Bonus") / total) * 100).toFixed(0)}% of income` : undefined} />
+        <KPICard label="Average month" value={usd(avgMonth)}
+          sub={otherTotal ? `incl. ${m(usd(otherTotal))} freelance & other` : `${monthsWithIncome} month${monthsWithIncome === 1 ? "" : "s"} with income`} />
       </div>
 
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-3 mb-6">
@@ -173,9 +169,9 @@ export default function IncomePage() {
                 <BarChart data={monthly} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
-                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
+                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
                   <Tooltip cursor={{ fill: "var(--surface-2)" }}
-                    formatter={(v, name) => (Number(v) ? [m(fmt(Number(v))), name] : [null, null])} />
+                    formatter={(v, name) => (Number(v) ? [m(usdCents(Number(v))), name] : [null, null])} />
                   {usedCats.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
                   {usedCats.map((c, i) => (
                     <Bar key={c} dataKey={c} stackId="a" fill={CATEGORY_COLOR[c]} maxBarSize={36}
@@ -209,11 +205,11 @@ export default function IncomePage() {
                     <li key={c} className="flex items-center gap-3 text-sm">
                       <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: CATEGORY_COLOR[c] }} />
                       <span className="flex-1 text-muted">{c}</span>
-                      <span className="tabular-nums font-medium">{m(fmt0(v))}</span>
+                      <span className="tabular-nums font-medium">{m(usd(v))}</span>
                       <span className="w-10 text-right text-xs text-subtle tabular-nums">{total ? `${((v / total) * 100).toFixed(0)}%` : ""}</span>
                       {prev > 0 && (
                         <span className="hidden sm:inline w-20 text-right text-xs text-subtle tabular-nums" title={`Full year ${filterYear - 1}`}>
-                          {m(fmt0(prev))} ’{String(filterYear - 1).slice(2)}
+                          {m(usd(prev))} ’{String(filterYear - 1).slice(2)}
                         </span>
                       )}
                     </li>
@@ -222,7 +218,7 @@ export default function IncomePage() {
               </ul>
               <div className="mt-5 pt-4 border-t border-line flex justify-between text-sm">
                 <span className="text-muted">Total</span>
-                <span className="font-semibold tabular-nums">{m(fmt0(total))}</span>
+                <span className="font-semibold tabular-nums">{m(usd(total))}</span>
               </div>
             </>
           ) : (
@@ -307,7 +303,7 @@ export default function IncomePage() {
                       <span key={c} className="h-1.5 w-1.5 rounded-full" style={{ background: CATEGORY_COLOR[c] }} />
                     ))}
                   </span>
-                  <span className="w-28 text-right text-sm font-semibold tabular-nums">{m(fmt(g.total))}</span>
+                  <span className="w-28 text-right text-sm font-semibold tabular-nums">{m(usdCents(g.total))}</span>
                 </button>
                 {open && (
                   <ul className="border-t border-line divide-y divide-line">
@@ -344,7 +340,7 @@ export default function IncomePage() {
                           <p className="text-sm truncate">{e.description || e.category}</p>
                           <p className="text-xs text-subtle">{e.category}</p>
                         </div>
-                        <span className="text-sm tabular-nums font-mono text-pos">{m(fmt(e.amountUSD))}</span>
+                        <span className="text-sm tabular-nums font-mono text-pos">{m(usdCents(e.amountUSD))}</span>
                         <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           <button onClick={() => startEdit(e)} aria-label="Edit entry" className="icon-btn h-8 w-8 hover:text-accent">
                             <Icon name="pencil" className="w-4 h-4" />

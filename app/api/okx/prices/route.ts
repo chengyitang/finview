@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { OKX_BASE } from "@/lib/okx";
+import { STABLECOINS } from "@/lib/okxBills";
 
 // Public OKX market data — no auth needed
 export async function GET(req: NextRequest) {
@@ -8,7 +9,6 @@ export async function GET(req: NextRequest) {
 
   if (symbols.length === 0) return NextResponse.json({});
 
-  const STABLES = new Set(["USDT", "USDC", "USDG", "DAI", "TUSD", "BUSD", "USD"]);
 
   try {
     const res = await fetch(`${OKX_BASE}/api/v5/market/tickers?instType=SPOT`, {
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
 
     // Stablecoins: always $1, 0% change
     for (const sym of symbols) {
-      if (STABLES.has(sym) && !result[sym]) {
+      if (STABLECOINS.has(sym) && !result[sym]) {
         result[sym] = { price: 1, change24h: 0, high24h: 1, low24h: 1, vol24h: 0 };
       }
     }

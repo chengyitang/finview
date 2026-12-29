@@ -46,7 +46,8 @@ export const billLabel = (type: string) => BILL_TYPE_LABELS[type] ?? `Type ${typ
 // trading and funding, earn/staking/rewards) happens inside the account and isn't a contribution.
 export const EXTERNAL_BILL_TYPES = new Set(["1", "2", "13"]); // deposit, withdrawal, canceled withdrawal
 
-export const STABLE_CCYS = new Set(["USD", "USDT", "USDC", "USDG", "DAI", "FDUSD", "PYUSD", "TUSD", "BUSD"]);
+/** Coins valued at $1. Single source of truth for every page. */
+export const STABLECOINS = new Set(["USD", "USDT", "USDC", "USDG", "DAI", "FDUSD", "PYUSD", "TUSD", "BUSD"]);
 
 export const externalBills = (bills: OkxBill[]) =>
   bills.filter((b) => EXTERNAL_BILL_TYPES.has(b.type) && b.balChg !== 0);

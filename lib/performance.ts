@@ -8,7 +8,7 @@ import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } fro
 import type { PriceSeries } from "@/lib/yahooFinance";
 import { computeCashFlow, detectCurrency, normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
-import { CryptoSnapshot, OkxBill, STABLE_CCYS, externalBills } from "@/lib/okxBills";
+import { CryptoSnapshot, OkxBill, STABLECOINS, externalBills } from "@/lib/okxBills";
 
 export type SleeveKey = "brokerage" | "401k" | "hsa" | "ira" | "crypto" | "rsu";
 
@@ -82,7 +82,6 @@ export function priceAt(s: PriceSeries | undefined, date: string, field: "close"
 
 export const FX_TICKER = "USDTWD=X";
 export const BENCH_TICKER = "VOO";
-const STABLECOINS = new Set(["USDT", "USDC", "DAI", "USDG", "FDUSD", "PYUSD", "TUSD", "BUSD", "USD"]);
 export const cryptoTicker = (sym: string) => `${sym.toUpperCase()}-USD`;
 
 function fxAt(prices: Prices, date: string): number {
@@ -197,7 +196,7 @@ export function okxAccountSleeve(
     if (bills.length) warnings.push("Crypto: open the Crypto page once to refresh the OKX balance snapshot, then come back.");
     return null;
   }
-  const px = (ccy: string, d: string) => (STABLE_CCYS.has(ccy) ? 1 : priceAt(prices[cryptoTicker(ccy)], d, "close"));
+  const px = (ccy: string, d: string) => (STABLECOINS.has(ccy) ? 1 : priceAt(prices[cryptoTicker(ccy)], d, "close"));
 
   const missing = new Set<string>();
   const flows: Flow[] = [];

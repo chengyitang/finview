@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Transaction, ActivePosition, ClosedPosition } from "@/types";
+import { Transaction, ActivePosition } from "@/types";
 import { loadTransactions, saveTransactions, loadAssetsHistory, saveAssetsHistory } from "@/lib/storage";
 import { normalizeTicker, detectCurrency, aggregatePortfolio } from "@/lib/portfolio";
 import Icon from "@/components/ui/Icon";
@@ -10,6 +10,7 @@ import {
   Tooltip, AreaChart, Area, CartesianGrid, XAxis, YAxis,
   ResponsiveContainer, ReferenceLine,
 } from "recharts";
+import { num2 } from "@/lib/format";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -25,8 +26,6 @@ const EMPTY_FORM = {
   fee: "0",
 };
 
-const fmt2 = (n: number) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
 
@@ -55,8 +54,10 @@ export default function PortfolioPage() {
   const [chartLoading, setChartLoading] = useState(false);
 
   useEffect(() => {
-    setTransactions(loadTransactions());
-    setAssetsHistory(loadAssetsHistory());
+    queueMicrotask(() => {
+      setTransactions(loadTransactions());
+      setAssetsHistory(loadAssetsHistory());
+    });
   }, []);
 
   const fetchPricesAndFx = useCallback(async (txns: Transaction[]) => {
@@ -115,29 +116,12 @@ export default function PortfolioPage() {
   }, [addToast]);
 
   useEffect(() => {
-    fetchPricesAndFx(transactions);
+    queueMicrotask(() => fetchPricesAndFx(transactions));
   }, [transactions, fetchPricesAndFx]);
 
-  // Refs hold latest per-market USD totals; updated each render, read in effects.
-  const snapshotAllRef = useRef(0);
-  const snapshotUSRef = useRef(0);
-  const snapshotTWRef = useRef(0);
+  // Latest FX rate for the history fetch below, without making it a dependency.
   const fxRateRef = useRef(fxRate);
-  fxRateRef.current = fxRate;
-
-  useEffect(() => {
-    if (loading || snapshotAllRef.current === 0) return;
-    const fmt = (n: number) => parseFloat(n.toFixed(2));
-    setAssetsHistory((prev) => {
-      const updated = {
-        all: { ...prev.all, [CURRENT_YEAR]: fmt(snapshotAllRef.current) },
-        US:  { ...prev.US,  [CURRENT_YEAR]: fmt(snapshotUSRef.current) },
-        TW:  { ...prev.TW,  [CURRENT_YEAR]: fmt(snapshotTWRef.current) },
-      };
-      saveAssetsHistory(updated);
-      return updated;
-    });
-  }, [loading]);
+  useEffect(() => { fxRateRef.current = fxRate; }, [fxRate]);
 
   const hasFetchedHistory = useRef(false);
 
@@ -363,14 +347,14 @@ export default function PortfolioPage() {
     if (blendedReturn >= 20) obs.push(`✓ <strong>Strong performance:</strong> Overall portfolio is up <strong>+${blendedReturn.toFixed(2)}%</strong> on average cost basis.`);
     else if (blendedReturn < -10) obs.push(`⚠️ <strong>Significant unrealized losses:</strong> Portfolio is down <strong>${blendedReturn.toFixed(2)}%</strong>. Review whether fundamentals support holding each position.`);
     else if (blendedReturn < 0) obs.push(`ℹ️ <strong>Slight underperformance:</strong> Portfolio is down ${blendedReturn.toFixed(2)}% on average cost. Monitor closely.`);
-    if (totalDivs > 0) obs.push(`✓ <strong>Dividend income:</strong> ${cur}${fmt2(totalDivs)} received — contributing to total return beyond capital gains.`);
+    if (totalDivs > 0) obs.push(`✓ <strong>Dividend income:</strong> ${cur}${num2(totalDivs)} received — contributing to total return beyond capital gains.`);
     if (closed.length > 0) {
       const realizedPL = closed.reduce((s, p) => s + p.realizedPL, 0);
-      obs.push(`ℹ️ <strong>Closed positions:</strong> ${closed.length} realized position${closed.length !== 1 ? "s" : ""} with ${realizedPL >= 0 ? "+" : ""}${cur}${fmt2(realizedPL)} total realized P/L.`);
+      obs.push(`ℹ️ <strong>Closed positions:</strong> ${closed.length} realized position${closed.length !== 1 ? "s" : ""} with ${realizedPL >= 0 ? "+" : ""}${cur}${num2(realizedPL)} total realized P/L.`);
     }
     if (obs.length === 0) obs.push(`✓ Portfolio looks balanced. Continue monitoring your positions regularly.`);
 
-    const f = (n: number) => `${cur}${fmt2(Math.abs(n))}`;
+    const f = (n: number) => `${cur}${num2(Math.abs(n))}`;
     const sign = (n: number) => n >= 0 ? "+" : "−";
     const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
     const clr = (n: number) => n >= 0 ? "#16a34a" : "#dc2626";
@@ -412,16 +396,16 @@ td.m{font-family:'SF Mono','Fira Code',monospace;font-size:12px}
 <p class="sub">Generated ${reportDate} · ${displayCurrency} · Prices via Yahoo Finance</p>
 
 <div class="kpi-grid">
-  <div class="kpi"><div class="kpi-l">Market Value</div><div class="kpi-v">${cur}${fmt2(totalMktValue)}</div></div>
+  <div class="kpi"><div class="kpi-l">Market Value</div><div class="kpi-v">${cur}${num2(totalMktValue)}</div></div>
   <div class="kpi"><div class="kpi-l">Capital Gain</div><div class="kpi-v" style="color:${clr(totalCapGain)}">${sign(totalCapGain)}${f(totalCapGain)}</div></div>
   <div class="kpi"><div class="kpi-l">Blended Return</div><div class="kpi-v" style="color:${clr(blendedReturn)}">${pct(blendedReturn)}</div></div>
   <div class="kpi"><div class="kpi-l">Positions</div><div class="kpi-v">${active.length}${closed.length > 0 ? ` <span style="font-size:13px;color:#888">+${closed.length} closed</span>` : ""}</div></div>
 </div>
 
 ${usPct > 0 || twPct > 0 ? `<div class="split">
-  ${usPct > 0 ? `<div class="sc"><div class="sc-l">🇺🇸 US Market</div><div class="sc-v">${cur}${fmt2(usValue)}</div><div class="sc-p">${usPct.toFixed(1)}% of portfolio</div></div>` : ""}
-  ${twPct > 0 ? `<div class="sc"><div class="sc-l">🇹🇼 TW Market</div><div class="sc-v">${cur}${fmt2(twValue)}</div><div class="sc-p">${twPct.toFixed(1)}% of portfolio</div></div>` : ""}
-  ${totalDivs > 0 ? `<div class="sc"><div class="sc-l">Total Dividends</div><div class="sc-v" style="color:#16a34a">+${cur}${fmt2(totalDivs)}</div><div class="sc-p">across all positions</div></div>` : ""}
+  ${usPct > 0 ? `<div class="sc"><div class="sc-l">🇺🇸 US Market</div><div class="sc-v">${cur}${num2(usValue)}</div><div class="sc-p">${usPct.toFixed(1)}% of portfolio</div></div>` : ""}
+  ${twPct > 0 ? `<div class="sc"><div class="sc-l">🇹🇼 TW Market</div><div class="sc-v">${cur}${num2(twValue)}</div><div class="sc-p">${twPct.toFixed(1)}% of portfolio</div></div>` : ""}
+  ${totalDivs > 0 ? `<div class="sc"><div class="sc-l">Total Dividends</div><div class="sc-v" style="color:#16a34a">+${cur}${num2(totalDivs)}</div><div class="sc-p">across all positions</div></div>` : ""}
 </div>` : ""}
 
 <h2>Asset Allocation</h2>
@@ -437,9 +421,9 @@ ${usPct > 0 || twPct > 0 ? `<div class="split">
     <td><strong>${p.symbol}</strong></td>
     <td style="color:#666;font-size:12px">${p.stockName || "—"}</td>
     <td class="r m">${p.shares.toFixed(p.shares % 1 === 0 ? 0 : 2)}</td>
-    <td class="r m">${cur}${fmt2(p.avgCost)}</td>
-    <td class="r m">${cur}${fmt2(p.currentPrice)}</td>
-    <td class="r m">${cur}${fmt2(p.marketValue)}</td>
+    <td class="r m">${cur}${num2(p.avgCost)}</td>
+    <td class="r m">${cur}${num2(p.currentPrice)}</td>
+    <td class="r m">${cur}${num2(p.marketValue)}</td>
     <td class="r m" style="color:${clr(p.capitalGain)}">${sign(p.capitalGain)}${f(p.capitalGain)}</td>
     <td class="r m" style="color:${clr(p.totalPct)}">${pct(p.totalPct)}</td>
     <td style="width:90px;padding-left:12px">
@@ -472,7 +456,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   <tbody>
   ${closed.map((p) => `<tr>
     <td><strong>${p.symbol}</strong>${p.stockName ? `<span style="color:#888;font-size:11px;margin-left:6px">${p.stockName}</span>` : ""}</td>
-    <td class="r m">${cur}${fmt2(p.totalInvested)}</td>
+    <td class="r m">${cur}${num2(p.totalInvested)}</td>
     <td class="r m" style="color:${clr(p.realizedPL)}">${sign(p.realizedPL)}${f(p.realizedPL)}</td>
     <td class="r m">${p.totalDividends > 0 ? `+${f(p.totalDividends)}` : "—"}</td>
     <td class="r m" style="color:${clr(p.totalPct)}">${pct(p.totalPct)}</td>
@@ -613,11 +597,24 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   const prevTotal = totalAssets - todayPL;
   const todayPLPct = prevTotal !== 0 ? (todayPL / prevTotal) * 100 : 0;
 
-  // Keep per-market refs current for snapshot effect
+  // Current-year totals (USD) come from live prices; past years from saved/fetched history.
   const toUSD = (v: number) => displayCurrency === "TWD" ? v / fxRate : v;
-  snapshotAllRef.current = toUSD(active.reduce((s, p) => s + p.marketValue, 0));
-  snapshotUSRef.current  = toUSD(active.filter((p) => p.currency === "USD").reduce((s, p) => s + p.marketValue, 0));
-  snapshotTWRef.current  = toUSD(active.filter((p) => p.currency === "TWD").reduce((s, p) => s + p.marketValue, 0));
+  const round2 = (n: number) => parseFloat(n.toFixed(2));
+  const snapAll = round2(toUSD(active.reduce((s, p) => s + p.marketValue, 0)));
+  const snapUS = round2(toUSD(active.filter((p) => p.currency === "USD").reduce((s, p) => s + p.marketValue, 0)));
+  const snapTW = round2(toUSD(active.filter((p) => p.currency === "TWD").reduce((s, p) => s + p.marketValue, 0)));
+  const hasLive = !loading && snapAll > 0;
+  const withLive = (h: Record<string, Record<number, number>>) => ({
+    all: { ...h.all, [CURRENT_YEAR]: snapAll },
+    US: { ...h.US, [CURRENT_YEAR]: snapUS },
+    TW: { ...h.TW, [CURRENT_YEAR]: snapTW },
+  });
+  const liveHistory = hasLive ? withLive(assetsHistory) : assetsHistory;
+  // Persist so other pages (Net Worth, Home) see this year's value.
+  useEffect(() => {
+    if (hasLive) saveAssetsHistory(withLive(assetsHistory));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- withLive is derived from the listed values
+  }, [hasLive, snapAll, snapUS, snapTW, assetsHistory]);
 
   // ── Allocation: largest holdings, the rest folded into "Other" ──
   const allocTotal = filteredActive.reduce((s, p) => s + Math.max(0, p.marketValue), 0);
@@ -637,7 +634,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   const gainers = movers.filter((x) => x.pct > 0).slice(0, 3);
   const losers = movers.filter((x) => x.pct < 0).reverse().slice(0, 3);
 
-  const marketHistory = assetsHistory[marketFilter] ?? {};
+  const marketHistory = liveHistory[marketFilter] ?? {};
   const assetsChartData = Object.entries(marketHistory)
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([year, usd]) => ({
@@ -650,7 +647,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
   const unrealizedPct = costBasis > 0 ? (unrealized / costBasis) * 100 : 0;
   const compact = (n: number) =>
     Math.abs(n) >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : Math.abs(n) >= 1_000 ? `${(n / 1_000).toFixed(0)}k` : `${Math.round(n)}`;
-  const signed = (n: number) => `${n >= 0 ? "+" : "−"}${cSym}${fmt2(Math.abs(n))}`;
+  const signed = (n: number) => `${n >= 0 ? "+" : "−"}${cSym}${num2(Math.abs(n))}`;
   const tone = (n: number) => (n > 0 ? "text-pos" : n < 0 ? "text-neg" : "text-subtle");
   const sharesFmt = (n: number) => n.toFixed(n % 1 === 0 ? 0 : 2);
 
@@ -694,7 +691,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
         <div className="relative grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-center">
           <div>
             <p className="kicker">Market value{marketFilter !== "all" ? ` · ${marketFilter}` : ""}</p>
-            <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{cSym}{fmt2(totalAssets)}</p>
+            <p className="mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums">{cSym}{num2(totalAssets)}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className={todayPL > 0 ? "chip-pos" : todayPL < 0 ? "chip-neg" : "chip"}>
                 <Icon name={todayPL >= 0 ? "trendUp" : "trendDown"} className="w-3.5 h-3.5" />
@@ -713,7 +710,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
               </div>
               <div>
                 <dt className="text-xs text-subtle">Dividends</dt>
-                <dd className="mt-0.5 font-semibold tabular-nums">{cSym}{fmt2(totalDivs)}</dd>
+                <dd className="mt-0.5 font-semibold tabular-nums">{cSym}{num2(totalDivs)}</dd>
               </div>
             </dl>
           </div>
@@ -730,7 +727,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="year" tickLine={false} axisLine={false} />
                   <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={compact} />
-                  <Tooltip formatter={(v) => [`${cSym}${fmt2(Number(v))}`, "Year-end value"]} />
+                  <Tooltip formatter={(v) => [`${cSym}${num2(Number(v))}`, "Year-end value"]} />
                   <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2.25} fill="url(#pfGrow)"
                     dot={{ r: 3, fill: "var(--accent)", strokeWidth: 0 }} activeDot={{ r: 5 }} />
                 </AreaChart>
@@ -922,14 +919,14 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                         <p className="text-xs text-subtle truncate">{p.stockName}</p>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold tabular-nums">{cSym}{fmt2(p.marketValue)}</p>
+                        <p className="font-semibold tabular-nums">{cSym}{num2(p.marketValue)}</p>
                         <p className={`text-xs tabular-nums ${tone(p.capitalGain)}`}>{signed(p.capitalGain)} · {fmtPct(p.totalPct)}</p>
                       </div>
                     </div>
                     <div className="mt-3 flex justify-between text-xs text-subtle tabular-nums">
-                      <span>{sharesFmt(p.shares)} sh · avg {cSym}{fmt2(p.avgCost)}</span>
+                      <span>{sharesFmt(p.shares)} sh · avg {cSym}{num2(p.avgCost)}</span>
                       <span>
-                        {cSym}{fmt2(p.currentPrice)}
+                        {cSym}{num2(p.currentPrice)}
                         {changePcts[p.symbol] != null && <span className={`ml-1.5 ${tone(changePcts[p.symbol])}`}>{fmtPct(changePcts[p.symbol])}</span>}
                       </span>
                     </div>
@@ -963,12 +960,12 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                         <p className="text-xs text-subtle max-w-[160px] truncate">{p.stockName}</p>
                       </td>
                       <td className="px-4 py-3 text-right font-mono">{sharesFmt(p.shares)}</td>
-                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.avgCost)}</td>
-                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.currentPrice)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{num2(p.avgCost)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{num2(p.currentPrice)}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(changePcts[p.symbol] ?? 0)}`}>
                         {changePcts[p.symbol] != null ? fmtPct(changePcts[p.symbol]) : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-medium">{cSym}{fmt2(p.marketValue)}</td>
+                      <td className="px-4 py-3 text-right font-mono font-medium">{cSym}{num2(p.marketValue)}</td>
                       <td className="px-4 py-3 text-right font-mono text-muted">{totalAssets > 0 ? `${((p.marketValue / totalAssets) * 100).toFixed(1)}%` : "—"}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(p.capitalGain)}`}>{signed(p.capitalGain)}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(p.realizedPL)}`}>{p.realizedPL === 0 ? "—" : signed(p.realizedPL)}</td>
@@ -985,7 +982,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                       <tr className="bg-surface-2/60 font-semibold">
                         <td className="px-4 py-3 text-muted">Total</td>
                         <td colSpan={4} />
-                        <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totMktVal)}</td>
+                        <td className="px-4 py-3 text-right font-mono">{cSym}{num2(totMktVal)}</td>
                         <td />
                         <td className={`px-4 py-3 text-right font-mono ${tone(totCapGain)}`}>{signed(totCapGain)}</td>
                         <td className={`px-4 py-3 text-right font-mono ${tone(totRealized)}`}>{totRealized === 0 ? "—" : signed(totRealized)}</td>
@@ -1026,9 +1023,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                       <p className="font-medium">{p.symbol}</p>
                       <p className="text-xs text-subtle max-w-[160px] truncate">{p.stockName}</p>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.totalInvested)}</td>
+                    <td className="px-4 py-3 text-right font-mono">{cSym}{num2(p.totalInvested)}</td>
                     <td className={`px-4 py-3 text-right font-mono ${tone(p.realizedPL)}`}>{signed(p.realizedPL)}</td>
-                    <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(p.totalDividends)}</td>
+                    <td className="px-4 py-3 text-right font-mono">{cSym}{num2(p.totalDividends)}</td>
                     <td className={`px-4 py-3 text-right font-mono ${tone(p.totalReturn)}`}>{signed(p.totalReturn)}</td>
                     <td className={`px-4 py-3 text-right font-mono ${tone(p.totalPct)}`}>{fmtPct(p.totalPct)}</td>
                   </tr>
@@ -1042,9 +1039,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   return (
                     <tr className="bg-surface-2/60 font-semibold">
                       <td className="px-4 py-3 text-muted">Total</td>
-                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totInvested)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{num2(totInvested)}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(totRealized)}`}>{signed(totRealized)}</td>
-                      <td className="px-4 py-3 text-right font-mono">{cSym}{fmt2(totDivs)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{cSym}{num2(totDivs)}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(totReturn)}`}>{signed(totReturn)}</td>
                       <td className={`px-4 py-3 text-right font-mono ${tone(blendedPct)}`}>{fmtPct(blendedPct)}</td>
                     </tr>
@@ -1111,11 +1108,11 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                       <p className="text-sm font-medium">{sym}{tx.stockName && <span className="ml-2 font-normal text-subtle">{tx.stockName}</span>}</p>
                       <p className="text-xs text-subtle tabular-nums">
                         {tx.date}
-                        {tx.type !== "Dividend" && <> · {tx.shares} @ {native}{fmt2(tx.price)}</>}
-                        {tx.fee ? <> · fee {native}{fmt2(tx.fee)}</> : null}
+                        {tx.type !== "Dividend" && <> · {tx.shares} @ {native}{num2(tx.price)}</>}
+                        {tx.fee ? <> · fee {native}{num2(tx.fee)}</> : null}
                       </p>
                     </div>
-                    <span className="hidden sm:block text-sm font-mono tabular-nums">{tx.type === "Split" ? `${tx.shares} sh` : `${native}${fmt2(amount)}`}</span>
+                    <span className="hidden sm:block text-sm font-mono tabular-nums">{tx.type === "Split" ? `${tx.shares} sh` : `${native}${num2(amount)}`}</span>
                     <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                       <button onClick={() => startEditTx(tx)} className="icon-btn h-8 w-8 hover:text-accent" aria-label="Edit">
                         <Icon name="pencil" className="w-4 h-4" />
@@ -1158,7 +1155,7 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                   {pct != null && <span className={pct >= 0 ? "chip-pos" : "chip-neg"}>{fmtPct(pct)} today</span>}
                 </div>
                 {chartPos.stockName && <p className="text-xs text-subtle mt-0.5">{chartPos.stockName}</p>}
-                <p className="text-3xl font-semibold tracking-tight tabular-nums mt-2">{nativeSym}{fmt2(chartPos.currentPrice * toNative)}</p>
+                <p className="text-3xl font-semibold tracking-tight tabular-nums mt-2">{nativeSym}{num2(chartPos.currentPrice * toNative)}</p>
               </div>
               <button onClick={() => setChartPos(null)} className="icon-btn" aria-label="Close"><Icon name="x" className="w-4 h-4" /></button>
             </div>
@@ -1189,9 +1186,9 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
                         <XAxis dataKey="date" tickLine={false} axisLine={false} tickFormatter={(d) => d.slice(5)} minTickGap={32} />
                         <YAxis tickLine={false} axisLine={false} domain={[minVal, maxVal]} width={48}
                           tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Number(v).toFixed(0))} />
-                        <Tooltip formatter={(v) => [`${nativeSym}${fmt2(Number(v))}`, "Close"]} />
+                        <Tooltip formatter={(v) => [`${nativeSym}${num2(Number(v))}`, "Close"]} />
                         <ReferenceLine y={avgNative} stroke="var(--warn)" strokeDasharray="4 3" strokeWidth={1.5}
-                          label={{ value: `Your avg ${nativeSym}${fmt2(avgNative)}`, position: "insideTopRight", fontSize: 11, fill: "var(--warn)" }} />
+                          label={{ value: `Your avg ${nativeSym}${num2(avgNative)}`, position: "insideTopRight", fontSize: 11, fill: "var(--warn)" }} />
                         <Area type="monotone" dataKey="close" stroke={lineColor} strokeWidth={2} fill="url(#pxFill)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -1203,8 +1200,8 @@ ${closed.length > 0 ? `<h2>Closed Positions</h2>
             <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-line">
               {[
                 ["Shares", sharesFmt(chartPos.shares), ""],
-                ["Avg cost", `${cSym}${fmt2(chartPos.avgCost)}`, ""],
-                ["Market value", `${cSym}${fmt2(chartPos.marketValue)}`, ""],
+                ["Avg cost", `${cSym}${num2(chartPos.avgCost)}`, ""],
+                ["Market value", `${cSym}${num2(chartPos.marketValue)}`, ""],
                 ["Unrealized", signed(chartPos.capitalGain), tone(chartPos.capitalGain)],
               ].map(([l, v, c]) => (
                 <div key={l}>

@@ -11,7 +11,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     const saved = localStorage.getItem("fv_theme") !== "light";
     document.documentElement.classList.toggle("dark", saved);
-    setDark(saved);
+    queueMicrotask(() => setDark(saved));
   }, []);
 
   function toggle() {

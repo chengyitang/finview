@@ -14,6 +14,7 @@ import { computeNetWorth, isAsset, vehicleCurrentValue } from "@/lib/netWorth";
 import {
   AreaChart, Area, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
+import { usdAbs, usdAbsCents, twdAbs, axisMoney, shortDate } from "@/lib/format";
 
 const ASSET_CATEGORIES: AssetCategory[] = ["cash", "real_estate", "vehicle", "rsu_equity", "other_asset"];
 const LIABILITY_CATEGORIES: LiabilityCategory[] = ["mortgage", "student_loan", "auto_loan", "credit_card", "other_liability"];
@@ -36,17 +37,7 @@ const CATEGORY_ICON: Record<string, IconName> = {
   mortgage: "home", student_loan: "income", auto_loan: "grid", credit_card: "wallet", other_liability: "info",
 };
 
-const fmt = (n: number) =>
-  `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-const fmt2 = (n: number) =>
-  `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtTWD = (n: number) =>
-  `NT$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-const signed = (n: number) => `${n >= 0 ? "+" : "−"}${fmt(n)}`;
-const compact = (v: number) =>
-  Math.abs(v) >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${(v / 1_000).toFixed(0)}k`;
-const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const signed = (n: number) => `${n >= 0 ? "+" : "−"}${usdAbs(n)}`;
 
 function vehicleChartData(v: VehicleEntry) {
   const byDate: Record<string, number[]> = {};
@@ -104,23 +95,21 @@ export default function NetWorthPage() {
   }, []);
 
   const {
-    portfolioUSD, portfolioYear, k401, hsa, ira, retirementTotal, cryptoSnap, cryptoUSD,
+    portfolioUSD, portfolioYear, k401, hsa, ira, cryptoSnap, cryptoUSD,
     vehicleTotal, totalLiabilities, totalAssets, netWorth, debtToAsset, allocation, itemToUSD,
   } = computeNetWorth(items, vehicles, fxRate);
 
+  // Today's snapshot is derived from live values; saved history supplies earlier days.
+  const today = new Date().toISOString().slice(0, 10);
+  const hasToday = loaded && (totalAssets !== 0 || totalLiabilities !== 0);
+  const withToday = (h: NetWorthSnapshot[]) =>
+    [...h.filter((s) => s.date !== today), { date: today, netWorth, totalAssets, totalLiabilities }]
+      .sort((a, b) => a.date.localeCompare(b.date));
+  const liveHistory = hasToday ? withToday(history) : history;
   useEffect(() => {
-    if (!loaded) return;
-    if (totalAssets === 0 && totalLiabilities === 0) return;
-    const today = new Date().toISOString().slice(0, 10);
-    const snapshot: NetWorthSnapshot = { date: today, netWorth, totalAssets, totalLiabilities };
-    setHistory((prev) => {
-      const filtered = prev.filter((s) => s.date !== today);
-      const updated = [...filtered, snapshot].sort((a, b) => a.date.localeCompare(b.date));
-      saveNetWorthHistory(updated);
-      return updated;
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, items, vehicles, portfolioUSD, retirementTotal, cryptoUSD, fxRate]);
+    if (hasToday) saveNetWorthHistory(withToday(history));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- withToday is derived from the listed values
+  }, [hasToday, today, netWorth, totalAssets, totalLiabilities, history]);
 
   function openNewItem(category: AssetCategory | LiabilityCategory = "cash") {
     setForm({ ...EMPTY_FORM, category });
@@ -242,7 +231,7 @@ export default function NetWorthPage() {
     d.setMonth(d.getMonth() - (range === "6m" ? 6 : 12));
     return d.toISOString().slice(0, 10);
   })();
-  const inRange = history.filter((s) => s.date >= cutoff);
+  const inRange = liveHistory.filter((s) => s.date >= cutoff);
   const spanDays = inRange.length > 1
     ? (new Date(inRange[inRange.length - 1].date).getTime() - new Date(inRange[0].date).getTime()) / 86_400_000
     : 0;
@@ -329,9 +318,9 @@ export default function NetWorthPage() {
         </div>
         <div className="text-right">
           <p className={`text-sm font-semibold tabular-nums ${asset ? "" : "text-neg"}`}>
-            {asset ? "" : "−"}{m(item.currency === "TWD" ? fmtTWD(item.amountUSD) : fmt(item.amountUSD))}
+            {asset ? "" : "−"}{m(item.currency === "TWD" ? twdAbs(item.amountUSD) : usdAbs(item.amountUSD))}
           </p>
-          {item.currency === "TWD" && <p className="text-xs text-subtle tabular-nums">≈ {m(fmt(item.amountUSD / fxRate))}</p>}
+          {item.currency === "TWD" && <p className="text-xs text-subtle tabular-nums">≈ {m(usdAbs(item.amountUSD / fxRate))}</p>}
         </div>
         <div className="flex w-16 shrink-0 justify-end sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <button onClick={() => startEditItem(item)} aria-label="Edit" className="icon-btn h-8 w-8 hover:text-accent">
@@ -466,7 +455,7 @@ export default function NetWorthPage() {
               <div>
                 <p className="kicker">Net worth</p>
                 <p className={`mt-2 text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums ${netWorth < 0 ? "text-neg" : ""}`}>
-                  {loaded ? m(`${netWorth < 0 ? "−" : ""}${fmt(netWorth)}`) : <span className="inline-block h-11 w-56 rounded-xl bg-surface-2 animate-pulse" />}
+                  {loaded ? m(`${netWorth < 0 ? "−" : ""}${usdAbs(netWorth)}`) : <span className="inline-block h-11 w-56 rounded-xl bg-surface-2 animate-pulse" />}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2 min-h-6">
                   {change != null && (
@@ -489,13 +478,13 @@ export default function NetWorthPage() {
                       <dt className="flex items-center gap-1.5 text-xs text-subtle">
                         <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-1)" }} />Assets
                       </dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt(totalAssets))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usdAbs(totalAssets))}</dd>
                     </div>
                     <div>
                       <dt className="flex items-center gap-1.5 text-xs text-subtle">
                         <span className="h-2 w-2 rounded-full" style={{ background: "var(--series-2)" }} />Debt
                       </dt>
-                      <dd className="mt-0.5 font-semibold tabular-nums">{m(fmt(totalLiabilities))}</dd>
+                      <dd className="mt-0.5 font-semibold tabular-nums">{m(usdAbs(totalLiabilities))}</dd>
                     </div>
                     <div>
                       <dt className="text-xs text-subtle">Debt ratio</dt>
@@ -528,8 +517,8 @@ export default function NetWorthPage() {
                         <CartesianGrid vertical={false} strokeDasharray="3 3" />
                         <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={28} tickFormatter={tickFmt} />
                         <YAxis tickLine={false} axisLine={false} width={44} domain={["auto", "auto"]}
-                          tickFormatter={(v) => (hideValues ? "" : compact(v))} />
-                        <Tooltip labelFormatter={(l) => shortDate(String(l))} formatter={(v) => [m(fmt2(Number(v))), "Net worth"]} />
+                          tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
+                        <Tooltip labelFormatter={(l) => shortDate(String(l))} formatter={(v) => [m(usdAbsCents(Number(v))), "Net worth"]} />
                         <Area type="monotone" dataKey="value" stroke="var(--accent)" strokeWidth={2.25} fill="url(#nwGrow)"
                           dot={chartData.length <= 24 ? { r: 3, fill: "var(--accent)", strokeWidth: 0 } : false} activeDot={{ r: 5 }} />
                       </AreaChart>
@@ -550,12 +539,12 @@ export default function NetWorthPage() {
               <section className="card overflow-hidden">
                 <div className="flex items-baseline justify-between px-5 sm:px-6 pt-5 pb-3">
                   <p className="card-title">Assets</p>
-                  <p className="text-sm font-semibold tabular-nums">{m(fmt(totalAssets))}</p>
+                  <p className="text-sm font-semibold tabular-nums">{m(usdAbs(totalAssets))}</p>
                 </div>
 
                 <div className="flex items-center justify-between px-5 sm:px-6 py-2 bg-surface-2/60 border-y border-line">
                   <p className="kicker">Tracked automatically</p>
-                  <p className="text-xs text-subtle tabular-nums">{m(fmt(autoTotal))}</p>
+                  <p className="text-xs text-subtle tabular-nums">{m(usdAbs(autoTotal))}</p>
                 </div>
                 <ul className="divide-y divide-line">
                   {autoRows.map((r) => (
@@ -568,7 +557,7 @@ export default function NetWorthPage() {
                           <p className="text-sm font-medium">{r.label}</p>
                           <p className="text-xs text-subtle truncate">{r.sub}</p>
                         </div>
-                        <p className={`text-sm font-semibold tabular-nums ${r.value > 0 ? "" : "text-subtle"}`}>{r.value > 0 ? m(fmt(r.value)) : "—"}</p>
+                        <p className={`text-sm font-semibold tabular-nums ${r.value > 0 ? "" : "text-subtle"}`}>{r.value > 0 ? m(usdAbs(r.value)) : "—"}</p>
                         <span className="flex w-16 shrink-0 justify-end pr-2"><Icon name="chevronRight" className="w-4 h-4 text-subtle group-hover:text-fg transition-colors" /></span>
                       </Link>
                     </li>
@@ -577,7 +566,7 @@ export default function NetWorthPage() {
 
                 <div className="flex items-center justify-between px-5 sm:px-6 py-2 bg-surface-2/60 border-y border-line">
                   <p className="kicker">Cash, property & other</p>
-                  <p className="text-xs text-subtle tabular-nums">{m(fmt(manualAssetTotal + vehicleTotal))}</p>
+                  <p className="text-xs text-subtle tabular-nums">{m(usdAbs(manualAssetTotal + vehicleTotal))}</p>
                 </div>
                 {manualAssets.length === 0 && vehicles.length === 0 ? (
                   <div className="px-5 sm:px-6 py-5 text-sm text-subtle">
@@ -609,7 +598,7 @@ export default function NetWorthPage() {
                               </p>
                             </div>
                             <div className="text-right">
-                              <p className="text-sm font-semibold tabular-nums">{m(fmt(currentVal))}</p>
+                              <p className="text-sm font-semibold tabular-nums">{m(usdAbs(currentVal))}</p>
                               {v.offers.length > 0 && (
                                 <p className={`text-xs tabular-nums ${deprPct < 0 ? "text-neg" : "text-pos"}`}>
                                   {deprPct >= 0 ? "+" : "−"}{Math.abs(deprPct).toFixed(1)}% vs purchase
@@ -620,7 +609,7 @@ export default function NetWorthPage() {
                           </div>
                           {open && (
                             <div className="px-5 sm:px-6 pb-5 pt-1 bg-surface-2/30">
-                              <p className="text-xs text-subtle mb-3">Bought {shortDate(v.purchaseDate)} for {m(fmt(v.purchasePrice))}</p>
+                              <p className="text-xs text-subtle mb-3">Bought {shortDate(v.purchaseDate)} for {m(usdAbs(v.purchasePrice))}</p>
                               {chartPoints.length >= 2 && (
                                 <div className="h-44 -ml-2 mb-4">
                                   <ResponsiveContainer width="100%" height="100%">
@@ -629,7 +618,7 @@ export default function NetWorthPage() {
                                       <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} tickFormatter={(d: string) => d.slice(0, 7)} />
                                       <YAxis tickLine={false} axisLine={false} width={40} domain={["auto", "auto"]}
                                         tickFormatter={(val) => (hideValues ? "" : `${(val / 1000).toFixed(0)}k`)} />
-                                      <Tooltip labelFormatter={(l) => shortDate(String(l))} formatter={(val) => [m(fmt(Number(val))), "Value"]} />
+                                      <Tooltip labelFormatter={(l) => shortDate(String(l))} formatter={(val) => [m(usdAbs(Number(val))), "Value"]} />
                                       <ReferenceLine y={v.purchasePrice} stroke="var(--muted)" strokeDasharray="4 3"
                                         label={{ value: "Purchase price", position: "insideTopRight", fontSize: 10, fill: "var(--muted)" }} />
                                       <Line type="monotone" dataKey="value" stroke="var(--series-2)" strokeWidth={2}
@@ -644,7 +633,7 @@ export default function NetWorthPage() {
                                     <li key={o.id} className="group/o flex items-center gap-3 px-3 py-2 text-sm">
                                       <span className="w-28 shrink-0 text-xs text-subtle">{shortDate(o.date)}</span>
                                       <span className="flex-1 truncate text-muted">{o.source || "—"}</span>
-                                      <span className="tabular-nums">{m(fmt(o.amountUSD))}</span>
+                                      <span className="tabular-nums">{m(usdAbs(o.amountUSD))}</span>
                                       <button onClick={() => removeOffer(v.id, o.id)} aria-label="Delete offer"
                                         className="icon-btn h-7 w-7 hover:text-neg sm:opacity-0 sm:group-hover/o:opacity-100 focus:opacity-100">
                                         <Icon name="x" className="w-3.5 h-3.5" />
@@ -698,7 +687,7 @@ export default function NetWorthPage() {
                 <div className="flex items-baseline justify-between px-5 sm:px-6 pt-5 pb-3 border-b border-line">
                   <p className="card-title">Debts</p>
                   <p className={`text-sm font-semibold tabular-nums ${totalLiabilities > 0 ? "text-neg" : ""}`}>
-                    {totalLiabilities > 0 ? "−" : ""}{m(fmt(totalLiabilities))}
+                    {totalLiabilities > 0 ? "−" : ""}{m(usdAbs(totalLiabilities))}
                   </p>
                 </div>
                 {liabilities.length === 0 ? (
@@ -717,7 +706,7 @@ export default function NetWorthPage() {
             {/* Allocation */}
             <section className="card p-5 sm:p-6">
               <p className="card-title">What your assets are in</p>
-              <p className="text-xs text-subtle mt-0.5 mb-5">Share of {m(fmt(totalAssets))} in assets.</p>
+              <p className="text-xs text-subtle mt-0.5 mb-5">Share of {m(usdAbs(totalAssets))} in assets.</p>
               {allocRows.length === 0 ? (
                 <p className="text-xs text-subtle">No assets yet.</p>
               ) : (
@@ -728,7 +717,7 @@ export default function NetWorthPage() {
                       <li key={row.label}>
                         <div className="flex items-baseline gap-2 text-sm">
                           <span className="flex-1">{row.label}</span>
-                          <span className="tabular-nums font-medium">{m(fmt(row.value))}</span>
+                          <span className="tabular-nums font-medium">{m(usdAbs(row.value))}</span>
                           <span className="w-11 text-right text-xs text-subtle tabular-nums">{pct.toFixed(1)}%</span>
                         </div>
                         <div className="mt-1.5 h-1.5 rounded-full bg-surface-3 overflow-hidden">

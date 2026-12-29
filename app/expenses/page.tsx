@@ -11,6 +11,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   Cell, ResponsiveContainer, ReferenceLine,
 } from "recharts";
+import { MONTHS, MONTHS_LONG, usd, usdCents, axisMoney } from "@/lib/format";
 
 const CATEGORIES: ExpenseCategory[] = [
   "Housing", "Food", "Transport", "Healthcare",
@@ -37,15 +38,9 @@ const CATEGORY_GLYPH: Record<ExpenseCategory, string> = {
   Subscriptions: "🔁", Education: "📚", Shopping: "🛍", Travel: "✈️", Other: "•",
 };
 
-const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
 
-const fmt = (n: number) =>
-  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmt0 = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
-const kFmt = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : `${v}`);
 const sum = (es: ExpenseEntry[]) => es.reduce((s, e) => s + e.amountUSD, 0);
 const pctChange = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null);
 
@@ -428,7 +423,7 @@ export default function ExpensesPage() {
             <p className="text-xs text-neg mt-3">“From” must be on or before “To”.</p>
           ) : (
             <p className="text-xs text-subtle mt-3">
-              {ymLabel(exportFrom)} – {ymLabel(exportTo)} · {exportEntries.length} entr{exportEntries.length === 1 ? "y" : "ies"} · {m(fmt(sum(exportEntries)))}
+              {ymLabel(exportFrom)} – {ymLabel(exportTo)} · {exportEntries.length} entr{exportEntries.length === 1 ? "y" : "ies"} · {m(usdCents(sum(exportEntries)))}
             </p>
           )}
           <div className="flex gap-2 mt-4">
@@ -444,11 +439,11 @@ export default function ExpensesPage() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <KPICard label={`${MONTHS_LONG[CURRENT_MONTH - 1]} so far`} value={fmt0(thisMonthTotal)} icon="expenses"
-          sub={momChange != null ? `${momChange >= 0 ? "+" : "−"}${Math.abs(momChange).toFixed(0)}% vs ${MONTHS[lastMonthKey.mo - 1]} (${m(fmt0(lastMonthTotal))})` : undefined} />
-        <KPICard label={`Total ${filterYear}`} value={fmt0(yearTotal)}
+        <KPICard label={`${MONTHS_LONG[CURRENT_MONTH - 1]} so far`} value={usd(thisMonthTotal)} icon="expenses"
+          sub={momChange != null ? `${momChange >= 0 ? "+" : "−"}${Math.abs(momChange).toFixed(0)}% vs ${MONTHS[lastMonthKey.mo - 1]} (${m(usd(lastMonthTotal))})` : undefined} />
+        <KPICard label={`Total ${filterYear}`} value={usd(yearTotal)}
           sub={yoy != null && latestMonth ? `${yoy >= 0 ? "+" : "−"}${Math.abs(yoy).toFixed(1)}% vs ${filterYear - 1} (Jan–${MONTHS[latestMonth - 1]})` : undefined} />
-        <KPICard label="Average month" value={avgMonthly > 0 ? fmt0(avgMonthly) : "—"}
+        <KPICard label="Average month" value={avgMonthly > 0 ? usd(avgMonthly) : "—"}
           sub={monthsWithData ? `over ${monthsWithData} month${monthsWithData === 1 ? "" : "s"} with spending` : undefined} />
         <KPICard
           label={`Savings rate ${filterYear}`}
@@ -456,7 +451,7 @@ export default function ExpensesPage() {
           positive={savingsRate !== null && savingsRate >= 20}
           negative={savingsRate !== null && savingsRate < 0}
           sub={savingsRate !== null
-            ? `of ${fmt0(totalIncome)} income${yearRetirement > 0 ? `, incl. ${fmt0(yearRetirement)} 401(k)/HSA` : ""}`
+            ? `of ${usd(totalIncome)} income${yearRetirement > 0 ? `, incl. ${usd(yearRetirement)} 401(k)/HSA` : ""}`
             : "Add income to see this"}
         />
       </div>
@@ -481,8 +476,8 @@ export default function ExpensesPage() {
                 <BarChart data={monthlyData} margin={{ top: 16, right: 30, bottom: 0, left: 0 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} tick={{ fontSize: 11 }} />
-                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (hideValues ? "" : kFmt(v))} />
-                  <Tooltip cursor={{ fill: "var(--surface-2)" }} formatter={(v) => [m(fmt(Number(v))), "Spent"]} />
+                  <YAxis tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (hideValues ? "" : axisMoney(v))} />
+                  <Tooltip cursor={{ fill: "var(--surface-2)" }} formatter={(v) => [m(usdCents(Number(v))), "Spent"]} />
                   {avgMonthly > 0 && (
                     <ReferenceLine y={avgMonthly} stroke="var(--muted)" strokeDasharray="4 4"
                       label={{ value: "avg", position: "right", fill: "var(--muted)", fontSize: 11 }} />
@@ -524,7 +519,7 @@ export default function ExpensesPage() {
                         <div className="flex items-center gap-2.5 text-sm">
                           <span className="w-5 text-center text-base leading-none" aria-hidden>{CATEGORY_GLYPH[c.cat]}</span>
                           <span className="flex-1 truncate">{c.cat}</span>
-                          <span className="tabular-nums font-medium">{m(fmt0(c.total))}</span>
+                          <span className="tabular-nums font-medium">{m(usd(c.total))}</span>
                           <span className="w-9 text-right text-xs text-subtle tabular-nums">{((c.total / periodTotal) * 100).toFixed(0)}%</span>
                           <Icon name="chevronDown" className={`w-3.5 h-3.5 text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
                         </div>
@@ -538,7 +533,7 @@ export default function ExpensesPage() {
                             <li key={name} className="text-xs">
                               <div className="flex justify-between gap-2">
                                 <span className="text-muted truncate">{name}</span>
-                                <span className="tabular-nums">{m(fmt0(v))}</span>
+                                <span className="tabular-nums">{m(usd(v))}</span>
                               </div>
                               <div className="mt-1 h-1 rounded-full bg-surface-3 overflow-hidden">
                                 <div className="h-full rounded-full bg-accent/60" style={{ width: `${(v / c.total) * 100}%` }} />
@@ -558,7 +553,7 @@ export default function ExpensesPage() {
               </ul>
               <div className="mt-4 pt-4 border-t border-line flex justify-between text-sm">
                 <span className="text-muted">Total</span>
-                <span className="font-semibold tabular-nums">{m(fmt0(periodTotal))}</span>
+                <span className="font-semibold tabular-nums">{m(usd(periodTotal))}</span>
               </div>
             </>
           )}
@@ -590,7 +585,7 @@ export default function ExpensesPage() {
       </div>
       {filtering && (
         <p className="mb-3 text-xs text-subtle">
-          {listEntries.length} match{listEntries.length === 1 ? "" : "es"} · {m(fmt(sum(listEntries)))}
+          {listEntries.length} match{listEntries.length === 1 ? "" : "es"} · {m(usdCents(sum(listEntries)))}
           <button onClick={() => { setFilterCategory("All"); setSearchQuery(""); }} className="ml-2 text-accent hover:underline">Clear filters</button>
         </p>
       )}
@@ -610,7 +605,7 @@ export default function ExpensesPage() {
                   <Icon name="chevronDown" className={`w-4 h-4 text-subtle transition-transform ${open ? "" : "-rotate-90"}`} />
                   <span className="font-medium text-sm">{MONTHS_LONG[g.month - 1]}</span>
                   <span className="text-xs text-subtle">{g.items.length} entr{g.items.length === 1 ? "y" : "ies"}</span>
-                  <span className="ml-auto text-sm font-semibold tabular-nums">{m(fmt(g.total))}</span>
+                  <span className="ml-auto text-sm font-semibold tabular-nums">{m(usdCents(g.total))}</span>
                 </button>
                 {open && (
                   <ul className="border-t border-line divide-y divide-line">
@@ -656,7 +651,7 @@ export default function ExpensesPage() {
                           <p className="text-sm truncate">{e.description || e.subCategory || e.category}</p>
                           <p className="text-xs text-subtle truncate">{e.category}{e.subCategory ? ` · ${e.subCategory}` : ""}</p>
                         </div>
-                        <span className="text-sm tabular-nums font-mono">{m(fmt(e.amountUSD))}</span>
+                        <span className="text-sm tabular-nums font-mono">{m(usdCents(e.amountUSD))}</span>
                         <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           <button onClick={() => startEdit(e)} aria-label="Edit entry" className="icon-btn h-8 w-8 hover:text-accent">
                             <Icon name="pencil" className="w-4 h-4" />

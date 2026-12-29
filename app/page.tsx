@@ -15,11 +15,9 @@ import Icon, { IconName } from "@/components/ui/Icon";
 import { NAV } from "@/components/layout/nav";
 import HowItWorks from "@/components/home/HowItWorks";
 import { IncomeEntry, ExpenseEntry, NetWorthSnapshot, TaxEntry, RetirementAccount } from "@/types";
+import { MONTHS, usd } from "@/lib/format";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const usd = (n: number, digits = 0) =>
-  `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 const compact = (n: number) =>
   Math.abs(n) >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M` : Math.abs(n) >= 10_000 ? `$${(n / 1_000).toFixed(1)}k` : usd(n);
 
