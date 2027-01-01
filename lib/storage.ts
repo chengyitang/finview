@@ -1,5 +1,5 @@
 import type { OkxBill, CryptoSnapshot } from "@/lib/okxBills";
-import { Grant, Company, Transaction, IncomeEntry, TaxEntry, RetirementAccount, ExpenseEntry, NetWorthItem, NetWorthSnapshot, CryptoTransaction, VehicleEntry } from "@/types";
+import { Grant, Company, Transaction, IncomeEntry, TaxEntry, RetirementAccount, ExpenseEntry, ExpenseRule, NetWorthItem, NetWorthSnapshot, CryptoTransaction, VehicleEntry } from "@/types";
 
 // Sync hook — set by DriveSync component at runtime to avoid circular imports
 let _triggerSync: (() => void) | null = null;
@@ -49,6 +49,8 @@ export const loadExpenses = (): ExpenseEntry[] =>
     (e.category as string) === "Personal" ? { ...e, category: "Healthcare" } : e
   );
 export const saveExpenses = (v: ExpenseEntry[]): void => { save("fv_expenses", v); triggerSync(); };
+export const loadExpenseRules = (): ExpenseRule[] => load("fv_expense_rules", []);
+export const saveExpenseRules = (v: ExpenseRule[]): void => { save("fv_expense_rules", v); triggerSync(); };
 
 // Crypto
 export const loadCryptoTransactions = (): CryptoTransaction[] => load("fv_crypto_txns", []);
@@ -95,6 +97,7 @@ export function collectAll() {
     fv_retirement: loadRetirement(),
     fv_assets_history: loadAssetsHistory(),
     fv_expenses: loadExpenses(),
+    fv_expense_rules: loadExpenseRules(),
     fv_net_worth_items: loadNetWorthItems(),
     fv_net_worth_history: loadNetWorthHistory(),
     fv_vehicles: loadVehicles(),
@@ -112,6 +115,7 @@ export function restoreAll(data: Partial<ReturnType<typeof collectAll>>) {
   if (data.fv_retirement) save("fv_retirement", data.fv_retirement);
   if (data.fv_assets_history) save("fv_assets_history", data.fv_assets_history);
   if (data.fv_expenses) save("fv_expenses", data.fv_expenses);
+  if (data.fv_expense_rules) save("fv_expense_rules", data.fv_expense_rules);
   if (data.fv_net_worth_items) save("fv_net_worth_items", data.fv_net_worth_items);
   if (data.fv_net_worth_history) save("fv_net_worth_history", data.fv_net_worth_history);
   if (data.fv_vehicles) save("fv_vehicles", data.fv_vehicles);

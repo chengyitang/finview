@@ -103,7 +103,19 @@ export interface ExpenseEntry {
   category: ExpenseCategory;
   subCategory?: string;
   description: string;
-  amountUSD: number;
+  amountUSD: number; // negative for refunds/returns
+  // Set on entries imported from a bank/card CSV:
+  date?: string;           // transaction date, YYYY-MM-DD
+  rawDescription?: string; // statement text, used to learn categories
+  importId?: string;       // stable id to skip re-imports of the same transaction
+}
+
+/** User rule: statement text containing `match` (case-insensitive) gets this category. */
+export interface ExpenseRule {
+  id: string;
+  match: string;
+  category: ExpenseCategory;
+  subCategory?: string;
 }
 
 // Crypto types

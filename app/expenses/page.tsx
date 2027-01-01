@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ExpenseEntry, ExpenseCategory, IncomeEntry, RetirementAccount } from "@/types";
-import { loadExpenses, saveExpenses, loadIncome, loadRetirement } from "@/lib/storage";
+import { ExpenseEntry, ExpenseCategory, ExpenseRule, IncomeEntry, RetirementAccount } from "@/types";
+import { loadExpenses, saveExpenses, loadIncome, loadRetirement, loadExpenseRules, saveExpenseRules } from "@/lib/storage";
 import { useLayout } from "@/components/layout/LayoutContext";
 import KPICard from "@/components/ui/KPICard";
 import Icon from "@/components/ui/Icon";
@@ -11,25 +11,11 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   Cell, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { MONTHS, MONTHS_LONG, usd, usdCents, axisMoney } from "@/lib/format";
+import { MONTHS, MONTHS_LONG, usd, usdCents, axisMoney, shortDate } from "@/lib/format";
+import { CATEGORIES, SUBCATEGORIES } from "@/lib/expenseCategories";
+import { CategorySource, learnHistory, suggestCategory } from "@/lib/categorize";
+import ImportPanel from "@/components/expenses/ImportPanel";
 
-const CATEGORIES: ExpenseCategory[] = [
-  "Housing", "Food", "Transport", "Healthcare",
-  "Entertainment", "Subscriptions", "Education", "Shopping", "Travel", "Other",
-];
-
-const SUBCATEGORIES: Record<ExpenseCategory, string[]> = {
-  Housing:       ["Rent", "Mortgage", "Utilities", "Insurance", "Maintenance", "HOA", "Other"],
-  Food:          ["Grocery", "Dining Out", "Drinks", "Snacks", "Coffee", "Other"],
-  Transport:     ["Gas", "Public Transit", "Parking", "Car Insurance", "Other"],
-  Healthcare:    ["Doctor Visit", "Pharmacy", "Dental", "Vision", "Insurance", "Gym / Fitness", "Haircut / Salon", "Beauty / Skincare", "Other"],
-  Entertainment: ["Movies / Shows", "Games", "Sports", "Events / Concerts", "Other"],
-  Subscriptions: ["Streaming", "Software", "News / Media", "Membership", "Cloud Storage", "Other"],
-  Education:     ["Tuition", "Books / Materials", "Online Course", "Training", "Other"],
-  Shopping:      ["Clothing", "Electronics", "Furniture", "Household", "Accessories", "Other"],
-  Travel:        ["Flight", "Hotel / Lodging", "Car Rental", "Rides (Lyft / Uber)", "Tours / Activities", "Travel Insurance", "Other"],
-  Other:         ["Other"],
-};
 
 // Ten categories is too many for distinct hues, so categories get a short
 // glyph instead of a color; bar length carries the amount.
@@ -51,6 +37,8 @@ const EMPTY_FORM = {
   subCategory: SUBCATEGORIES["Housing"][0],
   description: "",
   amountUSD: "",
+  auto: null as CategorySource | null, // category was filled in from the description
+  touched: false,                      // you picked the category yourself: stop suggesting
 };
 
 
@@ -64,6 +52,8 @@ export default function ExpensesPage() {
   const [retirement, setRetirement] = useState<RetirementAccount[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [rules, setRules] = useState<ExpenseRule[]>([]);
   const [filterYear, setFilterYear] = useState(CURRENT_YEAR);
   const [filterMonth, setFilterMonth] = useState<number>(0);
   const [filterCategory, setFilterCategory] = useState<ExpenseCategory | "All">("All");
@@ -85,12 +75,50 @@ export default function ExpensesPage() {
       setEntries(loadExpenses());
       setIncome(loadIncome());
       setRetirement(loadRetirement());
+      setRules(loadExpenseRules());
       setLoaded(true);
     });
   }, []);
 
   function handleCategoryChange(cat: ExpenseCategory) {
-    setForm((f) => ({ ...f, category: cat, subCategory: SUBCATEGORIES[cat][0] }));
+    setForm((f) => ({ ...f, category: cat, subCategory: SUBCATEGORIES[cat][0], auto: null, touched: true }));
+  }
+
+  // Typing a description fills in the category until you pick one yourself.
+  function handleDescriptionChange(description: string) {
+    setForm((f) => {
+      if (f.touched) return { ...f, description };
+      const s = suggestCategory(description, { rules, history: learnHistory(entries) });
+      return s.source === "none"
+        ? { ...f, description, auto: null }
+        : { ...f, description, category: s.category, subCategory: s.subCategory, auto: s.source };
+    });
+  }
+
+  function importEntries(added: ExpenseEntry[]) {
+    if (added.length === 0) return;
+    const updated = [...entries, ...added].sort(byDate);
+    setEntries(updated);
+    saveExpenses(updated);
+    setFilterYear(Math.max(...added.map((e) => e.year)));
+    setFilterMonth(0);
+    setExpanded(null);
+  }
+
+  function changeRules(next: ExpenseRule[]) {
+    setRules(next);
+    saveExpenseRules(next);
+  }
+
+  function applyRule(rule: ExpenseRule) {
+    const m = rule.match.trim().toUpperCase().replace(/\*/g, " ");
+    const updated = entries.map((e) =>
+      (e.rawDescription || e.description).toUpperCase().replace(/\*/g, " ").includes(m)
+        ? { ...e, category: rule.category, subCategory: rule.subCategory }
+        : e
+    );
+    setEntries(updated);
+    saveExpenses(updated);
   }
 
   // Inline row editing — independent of the "Add expense" form.
@@ -103,6 +131,8 @@ export default function ExpensesPage() {
       subCategory: entry.subCategory ?? SUBCATEGORIES[entry.category][0],
       description: entry.description,
       amountUSD: String(entry.amountUSD),
+      auto: null,
+      touched: true,
     });
   }
 
@@ -150,7 +180,7 @@ export default function ExpensesPage() {
       setEntries(updated);
       saveExpenses(updated);
       setFilterYear(form.year);
-      setForm((f) => ({ ...f, description: "", amountUSD: "" }));
+      setForm((f) => ({ ...f, description: "", amountUSD: "", auto: null, touched: false }));
     }
   }
 
@@ -286,12 +316,14 @@ export default function ExpensesPage() {
       !q ||
       e.description.toLowerCase().includes(q) ||
       (e.subCategory ?? "").toLowerCase().includes(q) ||
+      (e.rawDescription ?? "").toLowerCase().includes(q) ||
       e.category.toLowerCase().includes(q)
     );
   const byMonth = Array.from(new Set(listEntries.map((e) => e.month)))
     .sort((a, b) => b - a)
     .map((month) => {
-      const items = listEntries.filter((e) => e.month === month).sort((a, b) => b.amountUSD - a.amountUSD);
+      const items = listEntries.filter((e) => e.month === month)
+        .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.amountUSD - a.amountUSD);
       return { month, items, total: sum(items) };
     });
   const openMonths = filtering || filterMonth
@@ -316,10 +348,13 @@ export default function ExpensesPage() {
               <button key={y} onClick={() => pickYear(y)} data-active={filterYear === y}>{y}</button>
             ))}
           </div>
-          <button onClick={() => { setShowExport(!showExport); setShowForm(false); }} className="btn-secondary">
+          <button onClick={() => { setShowImport(!showImport); setShowExport(false); setShowForm(false); }} className="btn-secondary">
+            <Icon name="upload" className="w-4 h-4" />Import
+          </button>
+          <button onClick={() => { setShowExport(!showExport); setShowForm(false); setShowImport(false); }} className="btn-secondary">
             <Icon name="download" className="w-4 h-4" />Export
           </button>
-          <button onClick={() => { if (showForm) closeForm(); else { setShowForm(true); setShowExport(false); } }} className="btn-primary">
+          <button onClick={() => { if (showForm) closeForm(); else { setShowForm(true); setShowExport(false); setShowImport(false); } }} className="btn-primary">
             <Icon name="plus" className="w-4 h-4" />Add expense
           </button>
         </div>
@@ -352,7 +387,10 @@ export default function ExpensesPage() {
                 onKeyDown={(e) => e.key === "Enter" && saveEntry()} className="input" />
             </div>
             <div>
-              <label className="label">Category</label>
+              <label className="label">
+                Category
+                {form.auto && <span className="ml-1.5 normal-case tracking-normal font-normal text-accent">· {form.auto === "rule" ? "your rule" : form.auto === "history" ? "learned" : "auto"}</span>}
+              </label>
               <select value={form.category} onChange={(e) => handleCategoryChange(e.target.value as ExpenseCategory)} className="input">
                 {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
               </select>
@@ -365,8 +403,8 @@ export default function ExpensesPage() {
             </div>
             <div className="col-span-2 md:col-span-1">
               <label className="label">Description</label>
-              <input type="text" placeholder="e.g. Monthly rent" value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+              <input type="text" placeholder="e.g. Costco — fills in the category" value={form.description}
+                onChange={(e) => handleDescriptionChange(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && saveEntry()} className="input" />
             </div>
           </div>
@@ -374,6 +412,11 @@ export default function ExpensesPage() {
             <button onClick={saveEntry} className="btn-primary">Add</button>
           </div>
         </section>
+      )}
+
+      {showImport && (
+        <ImportPanel entries={entries} rules={rules} mask={m} onImport={importEntries}
+          onRulesChange={changeRules} onApplyRule={applyRule} onClose={() => setShowImport(false)} />
       )}
 
       {/* Export */}
@@ -649,7 +692,10 @@ export default function ExpensesPage() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm truncate">{e.description || e.subCategory || e.category}</p>
-                          <p className="text-xs text-subtle truncate">{e.category}{e.subCategory ? ` · ${e.subCategory}` : ""}</p>
+                          <p className="text-xs text-subtle truncate">
+                            {e.date && <span className="tabular-nums">{shortDate(e.date).replace(/, \d{4}$/, "")} · </span>}
+                            {e.category}{e.subCategory ? ` · ${e.subCategory}` : ""}
+                          </p>
                         </div>
                         <span className="text-sm tabular-nums font-mono">{m(usdCents(e.amountUSD))}</span>
                         <div className="flex sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
