@@ -34,3 +34,12 @@ export function axisMoney(v: number): string {
 export const shortDate = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}, ${iso.slice(0, 4)}`;
 /** "2026-12-28" → "Dec '26". */
 export const monthTick = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} '${iso.slice(2, 4)}`;
+
+/** A Date's calendar day where the user is, as YYYY-MM-DD. Not toISOString(), which gives
+ *  the UTC day: a US evening is already "tomorrow" in UTC, and a Taipei midnight is "yesterday". */
+export function localISO(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Today's date where the user is, as YYYY-MM-DD. */
+export const todayISO = () => localISO();

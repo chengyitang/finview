@@ -14,7 +14,7 @@ const series = (points: [string, number][]): PriceSeries => ({
   splitAdj: points.map((p) => p[1]),
 });
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2025-12-31T20:00:00Z")); });
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2025, 11, 31, 12)); }); // Dec 31 2025, local noon
 afterEach(() => { vi.useRealTimers(); });
 
 describe("buildGrid", () => {
@@ -24,6 +24,11 @@ describe("buildGrid", () => {
     expect(grid[1]).toBe("2025-03-31");
     expect(grid.at(-1)).toBe("2025-12-31");
     expect(grid).toHaveLength(11);
+  });
+
+  it("ends on the local date, even when UTC has already rolled over", () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 30)); // 11:30 PM local; already Jan 1 in UTC west of Greenwich
+    expect(buildGrid("2026-11-10").at(-1)).toBe("2026-12-31");
   });
 
   it("wraps a January start to the previous December", () => {

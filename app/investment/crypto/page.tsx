@@ -8,7 +8,7 @@ import { priceAt, cryptoTicker } from "@/lib/performance";
 import type { PriceSeries } from "@/lib/yahooFinance";
 import Icon from "@/components/ui/Icon";
 import { useToast, ToastContainer } from "@/components/ui/Toast";
-import { usdAbsCents } from "@/lib/format";
+import { usdAbsCents, todayISO } from "@/lib/format";
 
 
 const fmtAmt = (n: number) =>
@@ -266,11 +266,11 @@ export default function CryptoPage() {
     if (liveValue > 0) {
       saveCryptoSnapshot({
         valueUSD: liveValue,
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: todayISO(),
         ...(holdingsKey && { holdings: JSON.parse(holdingsKey) }),
       });
     } else if (transactions.length === 0 && loadCryptoSnapshot() !== null) {
-      saveCryptoSnapshot({ valueUSD: 0, updatedAt: new Date().toISOString().slice(0, 10) });
+      saveCryptoSnapshot({ valueUSD: 0, updatedAt: todayISO() });
     }
   }, [liveValue, transactions.length, holdingsKey]);
 

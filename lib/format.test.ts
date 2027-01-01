@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axisMoney, monthTick, num2, shortDate, twdAbs, usd, usdAbs, usdAbsCents, usdCents } from "@/lib/format";
+import { axisMoney, localISO, monthTick, num2, shortDate, twdAbs, usd, usdAbs, usdAbsCents, usdCents } from "@/lib/format";
 
 describe("money formatting", () => {
   it("usd uses a true minus sign and grouping", () => {
@@ -39,5 +39,10 @@ describe("dates", () => {
     expect(shortDate("2026-01-01")).toBe("Jan 1, 2026");
     expect(shortDate("2026-12-28")).toBe("Dec 28, 2026");
     expect(monthTick("2025-07-31")).toBe("Jul '25");
+  });
+
+  it("gives the local calendar day, not the UTC one", () => {
+    expect(localISO(new Date(2026, 0, 1, 0, 5))).toBe("2026-01-01");   // just after local midnight
+    expect(localISO(new Date(2026, 11, 31, 23, 55))).toBe("2026-12-31"); // just before
   });
 });

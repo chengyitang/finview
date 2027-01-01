@@ -1,3 +1,5 @@
+import { localISO } from "@/lib/format";
+
 export function getAmazonReferenceDate(startDate: Date): Date {
   const priorMonth15 = new Date(startDate.getFullYear(), startDate.getMonth() - 1, 15);
   const dow = priorMonth15.getDay();
@@ -7,5 +9,5 @@ export function getAmazonReferenceDate(startDate: Date): Date {
 }
 
 export function formatDateISO(date: Date): string {
-  return date.toISOString().split("T")[0];
+  return localISO(date);
 }

@@ -14,7 +14,7 @@ import {
   ComposedChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ReferenceLine, ResponsiveContainer, Legend,
 } from "recharts";
-import { usd, num2, axisMoney, shortDate } from "@/lib/format";
+import { usd, num2, axisMoney, shortDate, todayISO } from "@/lib/format";
 
 const VESTING_PRESETS: Record<string, { label: string; tranches: Company["tranches"] }> = {
   annual4: {
@@ -132,12 +132,12 @@ export default function RSUPage() {
   const [expandedGrant, setExpandedGrant] = useState<string | null>(null);
   const [showAllUpcoming, setShowAllUpcoming] = useState(false);
   const [grantForm, setGrantForm] = useState({
-    grantDate: new Date().toISOString().slice(0, 10),
+    grantDate: todayISO(),
     mode: "shares" as "shares" | "dollars",
     totalShares: "",
     dollarValue: "",
     label: "",
-    onboardDate: new Date().toISOString().slice(0, 10),
+    onboardDate: todayISO(),
   });
   const [companyForm, setCompanyForm] = useState({
     name: "",

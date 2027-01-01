@@ -1,5 +1,5 @@
 import { ExpenseEntry, ExpenseCategory, IncomeEntry } from "@/types";
-import { MONTHS } from "@/lib/format";
+import { MONTHS, todayISO } from "@/lib/format";
 
 export interface YearMonth {
   year: number;
@@ -59,7 +59,7 @@ export function buildExpenseMarkdown({ entries, income, from, to }: ExpenseRepor
 
   lines.push(`# Expense Report: ${ymLabel(from)} – ${ymLabel(to)}`);
   lines.push("");
-  lines.push(`Generated ${new Date().toISOString().slice(0, 10)} by FinView. All amounts in USD.`);
+  lines.push(`Generated ${todayISO()} by FinView. All amounts in USD.`);
   lines.push("");
   lines.push("> **Notes for analysis:** Expenses are recorded at monthly granularity (no specific day). " +
     "Each entry has a category, an optional subcategory, and a free-text description. " +

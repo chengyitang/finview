@@ -5,6 +5,7 @@
 // negative = withdrawal (sell proceeds or cash dividends that left the portfolio).
 
 import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } from "@/types";
+import { todayISO } from "@/lib/format";
 import type { PriceSeries } from "@/lib/yahooFinance";
 import { computeCashFlow, detectCurrency, normalizeTicker } from "@/lib/portfolio";
 import { getVestingEvents } from "@/lib/vesting";
@@ -36,7 +37,6 @@ export type Prices = Record<string, PriceSeries | undefined>;
 const DAY = 86_400_000;
 const toMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-export const todayISO = () => iso(Date.now());
 
 function monthEnd(y: number, m: number): string {
   return iso(Date.UTC(y, m, 0)); // m is 1-based; day 0 of next month

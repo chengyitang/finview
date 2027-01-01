@@ -1,4 +1,5 @@
 import { Company, Grant, VestingEvent } from "@/types";
+import { todayISO } from "@/lib/format";
 
 // Grant dates are calendar dates ("YYYY-MM-DD"). Do the month arithmetic in UTC so the day
 // never shifts with the viewer's timezone or daylight saving.
@@ -8,14 +9,9 @@ function addMonthsISO(isoDate: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Today's calendar date in the viewer's timezone. */
-function localTodayISO(): string {
-  const t = new Date();
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-}
 
 export function getVestingEvents(grant: Grant, company: Company): VestingEvent[] {
-  const today = localTodayISO();
+  const today = todayISO();
   return company.tranches.map((tranche) => {
     const vestDate = addMonthsISO(grant.grantDate, tranche.monthsFromGrant);
     return {

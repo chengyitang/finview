@@ -10,14 +10,14 @@ import {
   Tooltip, AreaChart, Area, CartesianGrid, XAxis, YAxis,
   ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { num2 } from "@/lib/format";
+import { num2, todayISO } from "@/lib/format";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
 const TX_TYPES = ["Buy", "Sell", "Dividend", "Split"] as const;
 
 const EMPTY_FORM = {
-  date: new Date().toISOString().slice(0, 10),
+  date: todayISO(),
   ticker: "",
   stockName: "",
   type: "Buy" as Transaction["type"],
@@ -304,7 +304,7 @@ export default function PortfolioPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finview-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `finview-transactions-${todayISO()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }

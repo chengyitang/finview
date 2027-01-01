@@ -20,10 +20,10 @@ import type { PriceSeries } from "@/lib/yahooFinance";
 import {
   BENCHMARKS, BenchKey, FX_TICKER, SLEEVE_LABELS, benchmarkSeries, SleeveKey, Sleeve, Prices,
   buildGrid, brokerageSleeve, cryptoSleeve, cryptoTicker, evaluate, firstActiveIndex,
-  okxAccountSleeve, retirementSleeve, rsuSleeve, todayISO,
+  okxAccountSleeve, retirementSleeve, rsuSleeve,
 } from "@/lib/performance";
 import { Company, CryptoTransaction, Grant, RetirementAccount, Transaction } from "@/types";
-import { usd, axisMoney, shortDate, monthTick } from "@/lib/format";
+import { usd, axisMoney, shortDate, monthTick, todayISO } from "@/lib/format";
 
 const ALL_SLEEVES: SleeveKey[] = ["brokerage", "401k", "hsa", "ira", "crypto", "rsu"];
 const SETTINGS_KEY = "fv_perf_sleeves"; // UI preference only — not synced

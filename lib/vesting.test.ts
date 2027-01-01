@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calcTotalValue, getVestingEvents, splitVestedUnvested } from "@/lib/vesting";
-import { getAmazonReferenceDate } from "@/lib/referenceDate";
+import { formatDateISO, getAmazonReferenceDate } from "@/lib/referenceDate";
 import { BUILTIN_COMPANIES } from "@/lib/companies";
 import { Grant } from "@/types";
 
@@ -57,6 +57,10 @@ describe("getAmazonReferenceDate", () => {
   it("otherwise steps back to the Friday before the prior month's 15th", () => {
     expect(local(getAmazonReferenceDate(new Date(2025, 3, 1)))).toEqual([2025, 3, 14]); // Mar 15 2025 = Sat
     expect(local(getAmazonReferenceDate(new Date(2025, 5, 9)))).toEqual([2025, 5, 9]);  // May 15 2025 = Thu
+  });
+
+  it("formats the reference date as its local calendar day", () => {
+    expect(formatDateISO(getAmazonReferenceDate(new Date(2025, 8, 2)))).toBe("2025-08-15");
   });
 
   it("wraps January to the previous December", () => {

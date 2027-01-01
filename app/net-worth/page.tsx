@@ -14,7 +14,7 @@ import { computeNetWorth, isAsset, vehicleCurrentValue } from "@/lib/netWorth";
 import {
   AreaChart, Area, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { usdAbs, usdAbsCents, twdAbs, axisMoney, shortDate } from "@/lib/format";
+import { usdAbs, usdAbsCents, twdAbs, axisMoney, shortDate, localISO, todayISO } from "@/lib/format";
 
 const ASSET_CATEGORIES: AssetCategory[] = ["cash", "real_estate", "vehicle", "rsu_equity", "other_asset"];
 const LIABILITY_CATEGORIES: LiabilityCategory[] = ["mortgage", "student_loan", "auto_loan", "credit_card", "other_liability"];
@@ -57,7 +57,7 @@ function vehicleChartData(v: VehicleEntry) {
 }
 
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayISO();
 const EMPTY_VEHICLE_FORM = { label: "", purchasePrice: "", purchaseDate: TODAY };
 const EMPTY_OFFER_FORM = { date: TODAY, source: "", amount: "" };
 const EMPTY_FORM = { label: "", category: "cash" as AssetCategory | LiabilityCategory, amount: "", currency: "USD" as "USD" | "TWD", notes: "" };
@@ -100,7 +100,7 @@ export default function NetWorthPage() {
   } = computeNetWorth(items, vehicles, fxRate);
 
   // Today's snapshot is derived from live values; saved history supplies earlier days.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const hasToday = loaded && (totalAssets !== 0 || totalLiabilities !== 0);
   const withToday = (h: NetWorthSnapshot[]) =>
     [...h.filter((s) => s.date !== today), { date: today, netWorth, totalAssets, totalLiabilities }]
@@ -127,7 +127,7 @@ export default function NetWorthPage() {
   function saveEditItem() {
     const f = editForm;
     if (!f.label || !f.amount || isNaN(Number(f.amount))) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const updated = items.map((i) =>
       i.id === editingItemId
         ? { ...i, label: f.label, category: f.category, amountUSD: parseFloat(f.amount), currency: f.currency, notes: f.notes || undefined, updatedAt: today }
@@ -150,7 +150,7 @@ export default function NetWorthPage() {
 
   function saveItem() {
     if (!form.label || !form.amount || isNaN(Number(form.amount))) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     {
       const item: NetWorthItem = {
         id: crypto.randomUUID(),
@@ -229,7 +229,7 @@ export default function NetWorthPage() {
     if (range === "all") return "";
     const d = new Date();
     d.setMonth(d.getMonth() - (range === "6m" ? 6 : 12));
-    return d.toISOString().slice(0, 10);
+    return localISO(d);
   })();
   const inRange = liveHistory.filter((s) => s.date >= cutoff);
   const spanDays = inRange.length > 1
