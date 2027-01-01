@@ -77,6 +77,9 @@ All user data lives in the browser's `localStorage` — there is no database. `l
 - **`okx.ts` / `okxBills.ts`** — OKX request signing; funding-bill helpers and the shared `STABLECOINS` set
 - **`netWorth.ts`** — Net worth totals and allocation (used by Home and Net Worth)
 - **`expenseReport.ts`** — Expense export (Markdown/CSV) for a month range
+- **`expenseCategories.ts`** — Expense categories and subcategories
+- **`categorize.ts`** — Expense auto-categorization: user rules (`fv_expense_rules`) → learned from past entries → built-in merchant keywords → bank category
+- **`chaseCsv.ts`** — Parses Chase card/checking CSV exports into import rows (skips card payments, transfers, income; `importId` dedupes re-imports)
 - **`vesting.ts`** — RSU vesting events from grant date + tranche schedule
 - **`companies.ts`** — Built-in vesting schedules (AMZN, GOOGL, META, NVDA, NFLX, MSFT, AAPL); Amazon uses `priceMethod: "30day-trailing-avg"`
 - **`referenceDate.ts`** — Amazon reference date (prior month's last Friday before the 15th)
